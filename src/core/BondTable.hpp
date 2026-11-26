@@ -236,7 +236,7 @@ private:
   }
 
   /** @brief Store a bond whose participants all reside on other ranks;
-   *  see @ref set_local(). */
+   *  see @c set_local(). */
   std::uint32_t new_row(int bond_id, std::span<const int> ids) {
     assert(bond_id >= 0);
     assert(not ids.empty() and ids.size() <= max_bond_particles);
