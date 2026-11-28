@@ -27,127 +27,13 @@
 
 #include <field/iterators/IteratorMacros.h>
 
-#include <domain_decomposition/IBlock.h>
+#include "../utils/vtk_writers.hpp"
 
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 
 namespace walberla {
-
-/**
- * @brief Base class for LB field VTK writers.
- * Provides unit conversion and field access for cell-based VTK output.
- * All field is copied to a Vector container before writing.
- * @tparam FloatType   Internal LB precision (float or double).
- * @tparam VecType     Vector type to copy the field data into.
- * @tparam F_SIZE_ARG  Number of components per cell (1, 3, or 9).
- * @tparam OutputType  VTK output precision (default: float).
- */
-template <typename FloatType, typename VecType, uint_t F_SIZE_ARG,
-          typename OutputType>
-class VTKWriter : public vtk::BlockCellDataWriter<OutputType, F_SIZE_ARG> {
-public:
-  VTKWriter(ConstBlockDataID const &block_id, std::string const &id,
-            FloatType unit_conversion)
-      : vtk::BlockCellDataWriter<OutputType, F_SIZE_ARG>(id),
-        m_conversion(unit_conversion), m_content{nullptr}, m_dims{nullptr} {}
-
-protected:
-  /**
-   * Select the buffer of the block currently being written.
-   * waLBerla runs the before-function once, which fills the buffers of all
-   * local blocks, and then calls @c configure() for each block.
-   */
-  void configure() override {
-    WALBERLA_ASSERT_NOT_NULLPTR(this->block_);
-    auto const content_it = m_block_content.find(this->block_);
-    auto const dims_it = m_block_dims.find(this->block_);
-    WALBERLA_ASSERT(content_it != m_block_content.end());
-    WALBERLA_ASSERT(dims_it != m_block_dims.end());
-    m_content = &(content_it->second);
-    m_dims = &(dims_it->second);
-  }
-
-  std::size_t get_first_index(cell_idx_t const x, cell_idx_t const y,
-                              cell_idx_t const z) {
-    auto const &dims = *m_dims;
-    return (static_cast<std::size_t>(x) * dims[2] * dims[1] +
-            static_cast<std::size_t>(y) * dims[2] +
-            static_cast<std::size_t>(z)) *
-           F_SIZE_ARG;
-  }
-
-  FloatType m_conversion;
-  /** Buffer of the block currently being written (set in @c configure()). */
-  VecType const *m_content;
-  Vector3<uint_t> const *m_dims;
-  /** Per-block buffers, keyed by block pointer and filled by the
-   *  before-function before any block is written. */
-  std::map<IBlock const *, VecType> m_block_content;
-  std::map<IBlock const *, Vector3<uint_t>> m_block_dims;
-
-public:
-  void set_content(IBlock const *block, VecType content) {
-    m_block_content[block] = std::move(content);
-  }
-
-  void set_dims(IBlock const *block, Vector3<uint_t> dims) {
-    m_block_dims[block] = dims;
-  }
-};
-
-template <typename FloatType, typename OutputType = float>
-class DensityVTKWriter
-    : public VTKWriter<FloatType, std::vector<FloatType>, 1u, OutputType> {
-public:
-  using Base = VTKWriter<FloatType, std::vector<FloatType>, 1u, OutputType>;
-  using Base::Base;
-  using Base::evaluate;
-
-protected:
-  OutputType evaluate(cell_idx_t const x, cell_idx_t const y,
-                      cell_idx_t const z, cell_idx_t const) override {
-    WALBERLA_ASSERT_NOT_NULLPTR(this->m_content);
-    auto const density = (*this->m_content)[this->get_first_index(x, y, z)];
-    return numeric_cast<OutputType>(this->m_conversion * density);
-  }
-};
-
-template <typename FloatType, typename OutputType = float>
-class VelocityVTKWriter
-    : public VTKWriter<FloatType, std::vector<FloatType>, 3u, OutputType> {
-public:
-  using Base = VTKWriter<FloatType, std::vector<FloatType>, 3u, OutputType>;
-  using Base::Base;
-  using Base::evaluate;
-
-protected:
-  OutputType evaluate(cell_idx_t const x, cell_idx_t const y,
-                      cell_idx_t const z, cell_idx_t const f) override {
-    WALBERLA_ASSERT_NOT_NULLPTR(this->m_content);
-    auto velocity = (*this->m_content)[this->get_first_index(x, y, z) + f];
-    return numeric_cast<OutputType>(this->m_conversion * velocity);
-  }
-};
-
-template <typename FloatType, typename OutputType = float>
-class PressureTensorVTKWriter
-    : public VTKWriter<FloatType, std::vector<FloatType>, 9u, OutputType> {
-public:
-  using Base = VTKWriter<FloatType, std::vector<FloatType>, 9u, OutputType>;
-  using Base::Base;
-  using Base::evaluate;
-
-protected:
-  OutputType evaluate(cell_idx_t const x, cell_idx_t const y,
-                      cell_idx_t const z, cell_idx_t const f) override {
-    WALBERLA_ASSERT_NOT_NULLPTR(this->m_content);
-    auto pressure = (*this->m_content)[this->get_first_index(x, y, z) + f];
-    return numeric_cast<OutputType>(this->m_conversion * pressure);
-  }
-};
 
 template <typename FlagField_T, typename OutputType = float>
 class BoundaryVTKWriter : public vtk::BlockCellDataWriter<OutputType, 1u> {
@@ -189,16 +75,16 @@ void LBWalberlaImpl<FloatType, Architecture>::register_vtk_field_writers(
     auto const unit_conversion = FloatType_c(units.at("density"));
     auto const blocks = m_lattice->get_blocks();
     WALBERLA_ASSERT_NOT_NULLPTR(blocks);
-    auto density_writer = std::make_shared<DensityVTKWriter<FloatType, float>>(
-        m_pdf_field_id, "density", unit_conversion);
+    auto density_writer =
+        std::make_shared<BufferedFieldVTKWriter<FloatType, 1u>>(
+            "density", unit_conversion);
     auto before_function = [this, blocks, density_writer]() {
       for (auto &block : *blocks) {
         auto *pdf_field = block.template getData<PdfField>(m_pdf_field_id);
         auto const bci = pdf_field->xyzSize();
         density_writer->set_content(
-            &block, lbm::accessor::Density::get(pdf_field, m_density, bci));
-        density_writer->set_dims(
-            &block, Vector3<uint_t>(bci.xSize(), bci.ySize(), bci.zSize()));
+            block, lbm::accessor::Density::get(pdf_field, m_density, bci),
+            Vector3<uint_t>(bci.xSize(), bci.ySize(), bci.zSize()));
       }
     };
     vtk_obj.addBeforeFunction(std::move(before_function));
@@ -209,8 +95,8 @@ void LBWalberlaImpl<FloatType, Architecture>::register_vtk_field_writers(
     auto const blocks = m_lattice->get_blocks();
     WALBERLA_ASSERT_NOT_NULLPTR(blocks);
     auto velocity_writer =
-        std::make_shared<VelocityVTKWriter<FloatType, float>>(
-            m_pdf_field_id, "velocity_vector", unit_conversion);
+        std::make_shared<BufferedFieldVTKWriter<FloatType, 3u>>(
+            "velocity_vector", unit_conversion);
     auto before_function = [this, blocks, velocity_writer]() {
       for (auto &block : *blocks) {
         auto *velocity_field =
@@ -231,9 +117,8 @@ void LBWalberlaImpl<FloatType, Architecture>::register_vtk_field_writers(
 
         auto const bci = velocity_field->xyzSize();
         velocity_writer->set_content(
-            &block, lbm::accessor::Vector::get(velocity_field, bci));
-        velocity_writer->set_dims(
-            &block, Vector3<uint_t>(bci.xSize(), bci.ySize(), bci.zSize()));
+            block, lbm::accessor::Vector::get(velocity_field, bci),
+            Vector3<uint_t>(bci.xSize(), bci.ySize(), bci.zSize()));
       }
     };
 
@@ -245,8 +130,8 @@ void LBWalberlaImpl<FloatType, Architecture>::register_vtk_field_writers(
     auto const blocks = m_lattice->get_blocks();
     WALBERLA_ASSERT_NOT_NULLPTR(blocks);
     auto pressure_writer =
-        std::make_shared<PressureTensorVTKWriter<FloatType, float>>(
-            m_pdf_field_id, "pressure_tensor", unit_conversion);
+        std::make_shared<BufferedFieldVTKWriter<FloatType, 9u>>(
+            "pressure_tensor", unit_conversion);
     auto before_function = [this, blocks, pressure_writer]() {
       for (auto &block : *blocks) {
         auto *pdf_field = block.template getData<PdfField>(m_pdf_field_id);
@@ -257,9 +142,9 @@ void LBWalberlaImpl<FloatType, Architecture>::register_vtk_field_writers(
           pressure_tensor_correction(
               std::span<FloatType, 9ul>(&values[n], 9ul));
         }
-        pressure_writer->set_content(&block, std::move(values));
-        pressure_writer->set_dims(
-            &block, Vector3<uint_t>(bci.xSize(), bci.ySize(), bci.zSize()));
+        pressure_writer->set_content(
+            block, std::move(values),
+            Vector3<uint_t>(bci.xSize(), bci.ySize(), bci.zSize()));
       }
     };
     vtk_obj.addBeforeFunction(std::move(before_function));

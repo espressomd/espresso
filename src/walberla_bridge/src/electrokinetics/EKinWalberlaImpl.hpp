@@ -40,6 +40,7 @@
 #include "../BoundaryPackInfo.hpp"
 #include "../utils/boundary.hpp"
 #include "../utils/types_conversion.hpp"
+#include "../utils/vtk_writers.hpp"
 #include "ek_kernels.hpp"
 #if defined(__CUDACC__) and defined(WALBERLA_BUILD_WITH_CUDA)
 #include "ek_kernels.cuh"
@@ -1110,69 +1111,6 @@ public:
   }
 
 protected:
-  template <typename VecType, uint_t F_SIZE_ARG, typename OutputType>
-  class VTKWriter : public vtk::BlockCellDataWriter<OutputType, F_SIZE_ARG> {
-  public:
-    VTKWriter(ConstBlockDataID const &block_id, std::string const &id,
-              FloatType unit_conversion)
-        : vtk::BlockCellDataWriter<OutputType, F_SIZE_ARG>(id),
-          m_conversion(unit_conversion), m_content{} {}
-
-  protected:
-    void configure() override { WALBERLA_ASSERT_NOT_NULLPTR(this->block_); }
-
-    std::size_t get_first_index(cell_idx_t const x, cell_idx_t const y,
-                                cell_idx_t const z) {
-      return (static_cast<std::size_t>(x) * m_dims[2] * m_dims[1] +
-              static_cast<std::size_t>(y) * m_dims[2] +
-              static_cast<std::size_t>(z)) *
-             F_SIZE_ARG;
-    }
-
-    FloatType m_conversion;
-    VecType m_content;
-    Vector3<uint_t> m_dims;
-
-  public:
-    void set_content(VecType content) { m_content = std::move(content); }
-
-    void set_dims(Vector3<uint_t> dims) { m_dims = dims; }
-  };
-
-  template <typename OutputType = float>
-  class DensityVTKWriter
-      : public VTKWriter<std::vector<FloatType>, 1u, OutputType> {
-  public:
-    using Base = VTKWriter<std::vector<FloatType>, 1u, OutputType>;
-    using Base::Base;
-    using Base::evaluate;
-
-  protected:
-    OutputType evaluate(cell_idx_t const x, cell_idx_t const y,
-                        cell_idx_t const z, cell_idx_t const) override {
-      WALBERLA_ASSERT(!this->m_content.empty());
-      auto const density = this->m_content[this->get_first_index(x, y, z)];
-      return numeric_cast<OutputType>(this->m_conversion * density);
-    }
-  };
-
-  template <typename OutputType = float>
-  class FluxVTKWriter
-      : public VTKWriter<std::vector<FloatType>, 3u, OutputType> {
-  public:
-    using Base = VTKWriter<std::vector<FloatType>, 3u, OutputType>;
-    using Base::Base;
-    using Base::evaluate;
-
-  protected:
-    OutputType evaluate(cell_idx_t const x, cell_idx_t const y,
-                        cell_idx_t const z, cell_idx_t const f) override {
-      WALBERLA_ASSERT(!this->m_content.empty());
-      auto flux = this->m_content[this->get_first_index(x, y, z) + f];
-      return numeric_cast<OutputType>(this->m_conversion * flux);
-    }
-  };
-
   template <typename OutputType = float>
   class BoundaryVTKWriter : public vtk::BlockCellDataWriter<OutputType, 1u> {
   public:
@@ -1213,8 +1151,8 @@ public:
       auto const unit_conversion = FloatType_c(units.at("density"));
       auto const blocks = m_lattice->get_blocks();
       WALBERLA_ASSERT_NOT_NULLPTR(blocks);
-      auto density_writer = make_shared<DensityVTKWriter<float>>(
-          m_density_field_id, "density", unit_conversion);
+      auto density_writer = make_shared<BufferedFieldVTKWriter<FloatType, 1u>>(
+          "density", unit_conversion);
       auto before_function = [this, blocks, density_writer]() {
         for (auto &block : *blocks) {
           auto *density_field =
@@ -1236,8 +1174,7 @@ public:
 
           auto const bci = density_field->xyzSize();
           density_writer->set_content(
-              ek::accessor::Scalar::get(density_field, bci));
-          density_writer->set_dims(
+              block, ek::accessor::Scalar::get(density_field, bci),
               Vector3<uint_t>(bci.xSize(), bci.ySize(), bci.zSize()));
         }
       };
@@ -1249,8 +1186,8 @@ public:
       auto const unit_conversion = FloatType_c(units.at("flux"));
       auto const blocks = m_lattice->get_blocks();
       WALBERLA_ASSERT_NOT_NULLPTR(blocks);
-      auto flux_writer = make_shared<FluxVTKWriter<float>>(
-          m_flux_field_id, "flux", unit_conversion);
+      auto flux_writer = make_shared<BufferedFieldVTKWriter<FloatType, 3u>>(
+          "flux", unit_conversion);
       auto before_function = [this, blocks, flux_writer]() {
         for (auto &block : *blocks) {
           auto *flux_field = block.template getData<FluxField>(m_flux_field_id);
@@ -1273,8 +1210,8 @@ public:
               }
             }
           }
-          flux_writer->set_content(std::move(values));
-          flux_writer->set_dims(
+          flux_writer->set_content(
+              block, std::move(values),
               Vector3<uint_t>(bci.xSize(), bci.ySize(), bci.zSize()));
         }
       };
