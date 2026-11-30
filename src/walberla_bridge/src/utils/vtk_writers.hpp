@@ -60,7 +60,7 @@ public:
    */
   void set_content(IBlock const &block, std::vector<FloatType> content,
                    Vector3<uint_t> const &dims) {
-    m_buffers[&block] = Buffer{std::move(content), dims};
+    m_buffers.insert_or_assign(&block, Buffer{std::move(content), dims});
   }
 
 protected:
