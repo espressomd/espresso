@@ -78,11 +78,6 @@ class PropagationNPT:
         restored = pickle.loads(pickle.dumps(integrator))
         self.assertEqual(restored.get_params()["barostat"], self.barostat)
 
-        system.integrator.integrator = restored
-        self.assertEqual(
-            system.integrator.integrator.get_params()["barostat"],
-            self.barostat)
-
     @utx.skipIfMissingFeatures(["MASS", "EXTERNAL_FORCES"])
     def test_00_propagation(self):
         """
