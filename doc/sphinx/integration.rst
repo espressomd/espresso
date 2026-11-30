@@ -451,7 +451,7 @@ by setting the mass of the particle to zero.
 |es|'s discretisation is based on :cite:`schlick10a`, :cite:`ermak78a`
 and reads
 
-.. math:: \vec{x}(t+ dt) = \gamma^{-1} \vec{F}(\vec{x}(t), \vec{v}(t), t) dt + \sqrt{2 k_B T \gamma^{-1} dt} \vec{\eta}_*(t)
+.. math:: \vec{x}(t + dt) = \vec{x}(t) + \gamma^{-1} \vec{F}(\vec{x}(t), \vec{v}(t), t) dt + \sqrt{2 k_B T \gamma^{-1} dt} \vec{\eta}_*(t)
 
 where :math:`\vec{\eta_*}` are pseudo-random numbers with zero mean and unit variance (particle indices are omitted for clarity).
 Velocities are obtained directly from
@@ -608,9 +608,9 @@ for Newton's equations, therefore the velocity Verlet integrator is used.
 The accuracy of the velocity Verlet integrator is reduced by
 one order in :math:`dt` because forces are now velocity-dependent.
 
-The random process :math:`\vec{\eta}(t)` is discretized by drawing an uncorrelated random numbers
-:math:`\vec{\eta_*}` for each particle.
-The distribution of :math:`{\vec{\eta}_*}` is uniform and satisfies
+The random process :math:`\vec{\eta}(t)` is discretized by drawing uncorrelated random vectors
+:math:`\vec{\eta}_*` for each particle.
+The distribution of :math:`\vec{\eta}_*` is uniform and satisfies
 
 .. math:: \left\langle\vec{\eta}_*\right\rangle = \vec{0} ,\, \left\langle\eta_*^\alpha \eta_*^\beta\right\rangle =  \frac{\delta_{\alpha,\beta}}{dt},
 
