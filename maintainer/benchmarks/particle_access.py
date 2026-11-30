@@ -17,6 +17,22 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+# Manual diagnostic script for the speed of particle creation and of particle
+# property access (single-particle and slice access, read and write).
+# It prints human-readable timings and writes no CSV report. It is not
+# registered in CMakeLists.txt and is therefore not run by `make benchmark`.
+#
+# Usage, from the build directory:
+#
+#   ./pypresso ../maintainer/benchmarks/particle_access.py [options]
+#   mpiexec -n 4 ./pypresso ../maintainer/benchmarks/particle_access.py [options]
+#
+# Options:
+#   --particles_per_core N     number of particles per MPI rank (default: 1000)
+#   --additional_properties P  comma-separated list of extra properties to
+#                              test, e.g. "mass,type,v" (default: none)
+#   --n_iter N                 number of timing iterations (default: 20)
+
 import espressomd
 import numpy as np
 import argparse
