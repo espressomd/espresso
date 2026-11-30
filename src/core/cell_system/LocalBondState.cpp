@@ -69,14 +69,19 @@ template <std::size_t N>
 void LocalBondList<N>::assign(std::span<const int> rows,
                               std::span<const int> bond_ids) {
   assert(rows.size() == N * bond_ids.size());
-  allocate(static_cast<int>(bond_ids.size()));
-  for (std::size_t row = 0u; row < bond_ids.size(); ++row) {
-    for (std::size_t col = 0u; col < N; ++col) {
-      list(row, col) = rows[row * N + col];
-    }
-    ids(row) = bond_ids[row];
-  }
-  count = static_cast<int>(bond_ids.size());
+  auto const n_rows = bond_ids.size();
+  allocate(static_cast<int>(n_rows));
+  // Copy through unmanaged views instead of element-wise View accesses:
+  // the message formatting of the Kokkos bounds check would otherwise
+  // trigger a static analyzer false positive (clang-analyzer ArrayBound).
+  using Unmanaged = Kokkos::MemoryTraits<Kokkos::Unmanaged>;
+  Kokkos::View<const int *[N], Kokkos::LayoutRight, Kokkos::HostSpace,
+               Unmanaged> const rows_view(rows.data(), n_rows);
+  Kokkos::View<const int *, Kokkos::LayoutRight, Kokkos::HostSpace,
+               Unmanaged> const ids_view(bond_ids.data(), n_rows);
+  Kokkos::deep_copy(list, rows_view);
+  Kokkos::deep_copy(ids, ids_view);
+  count = static_cast<int>(n_rows);
 }
 
 #ifdef ESPRESSO_COLLISION_DETECTION
