@@ -20,9 +20,13 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <span>
 #include <type_traits>
 
 #include <Kokkos_Core.hpp>
+#include <Kokkos_ScatterView.hpp>
 
 /**
  * @brief Wrapper for ``Kokkos::deep_copy`` that skips fork/join when
@@ -59,4 +63,96 @@ kokkos_parallel_range_for(auto const &name, auto start, auto end,
       kernel(p_index);
     }
   }
+}
+
+/**
+ * @brief Per-thread replicas of a sum ScatterView, as one span.
+ * A duplicated ScatterView stores one replica per value of the global
+ * @c UniqueToken of its execution space, contiguously and starting with
+ * replica 0 (@c subview()). A non-duplicated ScatterView has no replicas:
+ * it scatters directly into its destination view.
+ */
+template <class DataType, class Device, class Duplication, class Contribution>
+auto kokkos_scatter_view_replicas(
+    Kokkos::Experimental::ScatterView<
+        DataType, Kokkos::LayoutRight, Device, Kokkos::Experimental::ScatterSum,
+        Duplication, Contribution> const &scatter_view) {
+  auto const replica = scatter_view.subview();
+  using value_type = typename decltype(replica)::non_const_value_type;
+  if constexpr (std::is_same_v<Duplication,
+                               Kokkos::Experimental::ScatterDuplicated>) {
+    using execution_space = typename Device::execution_space;
+    Kokkos::Experimental::UniqueToken<
+        execution_space, Kokkos::Experimental::UniqueTokenScope::Global> const
+        token;
+    assert(replica.span_is_contiguous());
+    return std::span<value_type>(replica.data(),
+                                 static_cast<std::size_t>(token.size()) *
+                                     replica.size());
+  } else {
+    return std::span<value_type>{};
+  }
+}
+
+/**
+ * @brief Add per-thread replicas to their destination and zero them.
+ * The replicas are consecutive arrays of @c dest.size() values. The
+ * summation order is the one of @c Kokkos::Experimental::contribute:
+ * <tt>dest += replica_0; dest += replica_1; ...</tt>
+ *
+ * Blocks of 512 values are reduced replica by replica, so that only two
+ * contiguous streams are accessed at a time. A loop over all replicas for
+ * every value instead accesses one stream per replica; when
+ * <tt>dest.size() * sizeof(T)</tt> is a multiple of the page size, all
+ * streams map to the same L1 cache sets and their loads and stores 4K-alias.
+ */
+template <class ExecutionSpace = Kokkos::DefaultHostExecutionSpace, typename T>
+void kokkos_reduce_and_zero_replicas(std::span<T> replicas, std::span<T> dest) {
+  constexpr std::size_t block = 512u;
+  auto const n_values = dest.size();
+  if (n_values == 0u) {
+    return;
+  }
+  assert(replicas.size() % n_values == 0u);
+  auto const n_replicas = replicas.size() / n_values;
+  auto const n_blocks = (n_values + block - 1u) / block;
+  auto *const rep = replicas.data();
+  auto *const out = dest.data();
+  kokkos_parallel_range_for<ExecutionSpace>(
+      "ReduceAndZeroReplicas", std::size_t{0}, n_blocks,
+      [rep, out, n_replicas, n_values](std::size_t const b) {
+        auto const begin = b * block;
+        auto const end = std::min(begin + block, n_values);
+        for (std::size_t t = 0u; t < n_replicas; ++t) {
+          auto *const rep_t = rep + t * n_values;
+          // auto-vectorized; a forced omp simd hint is an error under Clang
+          // with -ftrapping-math (ESPRESSO_BUILD_WITH_FPE)
+          for (std::size_t i = begin; i < end; ++i) {
+            out[i] += rep_t[i];
+            rep_t[i] = T{0};
+          }
+        }
+      });
+  ExecutionSpace{}.fence();
+}
+
+/**
+ * @brief Same as @c Kokkos::Experimental::contribute, but also zeroes the
+ * replicas, so that they need no @c reset() before the next scatter.
+ */
+template <class View, class ScatterView>
+void kokkos_contribute_and_zero_replicas(View &dest,
+                                         ScatterView const &scatter_view) {
+  auto const replicas = kokkos_scatter_view_replicas(scatter_view);
+  if (replicas.empty()) {
+    Kokkos::Experimental::contribute(dest, scatter_view);
+    return;
+  }
+  static_assert(
+      std::is_same_v<typename ScatterView::original_view_type::array_layout,
+                     typename View::array_layout>);
+  assert(scatter_view.subview().size() == dest.size());
+  assert(dest.span_is_contiguous());
+  kokkos_reduce_and_zero_replicas<typename ScatterView::execution_space>(
+      replicas, std::span(dest.data(), dest.size()));
 }
