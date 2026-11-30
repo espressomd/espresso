@@ -691,6 +691,17 @@ class ParticleProperties(ut.TestCase):
             self.system.bonds[harmonic].add((p1, p1))
         with self.assertRaisesRegex(ValueError, r"Cannot add duplicate bond partners \[17, 17\]"):
             self.system.bonds[self.f3].add((p2, p1, p1))
+        with self.assertRaisesRegex(ValueError, "At least one particle is required"):
+            self.system.bonds[harmonic].add(())
+        with self.assertRaisesRegex(ValueError, "At least one particle is required"):
+            self.system.bonds[harmonic].remove(())
+        with self.assertRaisesRegex(ValueError, "'n_particles' must be positive"):
+            self.system.bonds[harmonic].add(np.empty((2, 0), dtype=int))
+        # the script interface checks the bonds given to update_params
+        with self.assertRaisesRegex(ValueError, "Every bond needs a bond id and a list of partners"):
+            p2.call_method("update_params", bonds_ids=[harmonic._bond_id],
+                           bonds_parts=[])
+        self.assertEqual(p2.bonds, ())
 
     def test_remove_bond_partner_order(self):
         """Dihedrals with the same participants in a different order are

@@ -215,6 +215,30 @@ class DistributedBonds(ut.TestCase):
                          (self.harmonic, 5))
         self.system.integrator.run(10)
 
+    def test_compaction_after_mass_removal(self):
+        # many dimers, most of which are removed again: the bond table of
+        # every rank then mostly holds free rows and gets compacted at the
+        # next update of the particle index
+        n_dimers = 8000
+        rng = np.random.default_rng(seed=42)
+        pos = rng.uniform(0., 1., (n_dimers, 3)) * self.system.box_l
+        offset = np.array([0.6, 0., 0.])
+        first = self.system.part.add(pos=pos).id
+        second = self.system.part.add(pos=pos + offset).id
+        self.system.bonds[self.harmonic].add(np.column_stack((first, second)))
+        n_kept = n_dimers // 4
+        self.system.part.by_ids(first[n_kept:]).remove()
+        energy_per_bond = 0.5 * self.harmonic.k * \
+            (0.6 - self.harmonic.r_0)**2
+        energy = self.system.analysis.energy()["bonded"]
+        self.assertAlmostEqual(energy, n_kept * energy_per_bond, delta=1e-8)
+        self.assertEqual(len(self.owned_bonds()), n_kept)
+        # the remaining bonds keep working after the compaction
+        self.system.bonds[self.harmonic].remove((first[0], second[0]))
+        self.system.bonds[self.harmonic].add((first[0], second[0]))
+        self.system.integrator.run(5)
+        self.assertEqual(len(self.owned_bonds()), n_kept)
+
     def test_bulk_equals_single(self):
         self.add_chain_bonds()
         bulk_bonds = self.owned_bonds()

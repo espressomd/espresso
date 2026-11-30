@@ -385,6 +385,24 @@ class ParticleSliceTest(ut.TestCase):
         self.all_partcls.delete_all_bonds()
         self.assertEqual(self.all_partcls.bonds, [(), (), (), ()])
 
+    def test_bonds_malformed_lists(self):
+        fene = espressomd.interactions.FeneBond(k=1, d_r_max=1, r_0=1)
+        self.system.bonded_inter.add(fene)
+        self.p2.bonds = [(fene, 0)]
+        # the Python setter always sends consistent lists: check the
+        # script interface directly
+        with self.assertRaisesRegex(ValueError, "Every particle needs a list of bonds"):
+            self.all_partcls.call_method(
+                "set_param_parallel", name="bonds",
+                all_bonds_ids=[[]], all_bonds_partner_ids=[[]])
+        with self.assertRaisesRegex(ValueError, "Every bond needs a bond id and a list of partners"):
+            self.all_partcls.call_method(
+                "set_param_parallel", name="bonds",
+                all_bonds_ids=[[fene._bond_id], [], [], []],
+                all_bonds_partner_ids=[[], [], [], []])
+        # the old bonds are kept
+        self.assertEqual(self.all_partcls.bonds, [(), (), ((fene, 0),), ()])
+
     def test_bonds_slice_assignment_keeps_bond_owned_elsewhere(self):
         """
         Regression test: bulk-assigning bonds through a particle slice must

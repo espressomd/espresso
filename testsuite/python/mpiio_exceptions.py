@@ -18,11 +18,13 @@
 #
 
 import espressomd
+import espressomd.interactions
 import espressomd.io
 import espressomd.code_info
 
 import unittest as ut
 import os
+import struct
 import tempfile
 
 
@@ -144,6 +146,33 @@ class MPIIOTest(ut.TestCase):
             'id', 'pref', 'head', read_only=False, from_ref=path_ref)
         with self.assertRaisesRegex(RuntimeError, f'Requesting to read fields which were not dumped'):
             mpiio.read(path, types=True, bonds=True)
+
+    @ut.skipIf(n_nodes != 1, "only works on 1 MPI rank")
+    def test_malformed_bond_file(self):
+        mpiio = espressomd.io.mpiio.Mpiio(system=self.system)
+        harmonic = espressomd.interactions.HarmonicBond(k=1., r_0=0.)
+        self.system.bonded_inter.add(harmonic)
+        self.system.part.add(id=[0, 1], pos=[[0, 0, 0], [0.5, 0, 0]])
+        self.system.bonds[harmonic].add((0, 1))
+        path = os.path.join(self.temp_dir.name, 'malformed_bonds.mpiio')
+        mpiio.write(path, types=True, bonds=True)
+        self.system.part.clear()
+
+        # replace the number of particles of the bond (0, 1) by a number
+        # larger than the maximal number of particles in a bond
+        fn = f'{path}.bond'
+        with open(fn, 'rb') as f:
+            content = f.read()
+        bond = struct.pack('=4i', harmonic._bond_id, 2, 0, 1)
+        self.assertEqual(content.count(bond), 2)
+        content = content.replace(
+            bond, struct.pack('=4i', harmonic._bond_id, 7, 0, 1))
+        with open(fn, 'wb') as f:
+            f.write(content)
+        with self.assertRaisesRegex(RuntimeError, f'Malformed bond file .* "{fn}"'):
+            mpiio.read(path, types=True, bonds=True)
+        self.system.part.clear()
+        self.system.bonded_inter.clear()
 
 
 if __name__ == '__main__':
