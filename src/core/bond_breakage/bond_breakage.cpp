@@ -30,10 +30,10 @@
 
 #include <utils/mpi/gather_buffer.hpp>
 #include <utils/serialization/optional.hpp>
+#include <utils/serialization/variant.hpp>
 
 #include <boost/mpi.hpp>
 #include <boost/serialization/access.hpp>
-#include <boost/serialization/std_variant.hpp>
 #include <boost/serialization/vector.hpp>
 
 #include <cassert>
