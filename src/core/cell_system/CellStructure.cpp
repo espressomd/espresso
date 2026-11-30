@@ -303,7 +303,14 @@ void CellStructure::build_local_bond_lists() {
       }
       auto const k = ids.size() - 2u;
       for (auto const pid : ids) {
-        rows[k].push_back(id_to_index(pid));
+        assert(pid >= 0 and
+               static_cast<std::size_t>(pid) < id_to_index.extent(0));
+        // Reading the raw data keeps the message formatting of the Kokkos
+        // bounds check out of the paths of the static analyzer, which
+        // reports a false positive there (see LocalBondList::add_new_bond).
+        auto const index = id_to_index.data()[pid];
+        assert(index != -1);
+        rows[k].push_back(index);
       }
       bond_ids[k].push_back(bond.bond_id());
     }
