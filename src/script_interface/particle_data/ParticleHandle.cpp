@@ -610,31 +610,11 @@ Variant ParticleHandle::do_call_method(std::string const &name,
       auto const bonds_ids = get_value<std::vector<int>>(params, "bonds_ids");
       auto const bonds_partner_ids =
           get_value<std::vector<std::vector<int>>>(params, "bonds_parts");
-      // Validate the new bonds before touching the old ones
       context()->parallel_try_catch([&]() {
-        if (bonds_ids.size() != bonds_partner_ids.size()) {
-          throw std::invalid_argument(
-              "Every bond needs a bond id and a list of partners");
-        }
-        std::vector<int> all_ids = {m_pid};
-        for (std::size_t i = 0; i < bonds_ids.size(); ++i) {
-          std::vector<int> particle_ids = {m_pid};
-          std::ranges::copy(bonds_partner_ids[i],
-                            std::back_inserter(particle_ids));
-          ::check_bond_shape(*get_system(), bonds_ids[i], particle_ids);
-          std::ranges::copy(bonds_partner_ids[i], std::back_inserter(all_ids));
-        }
-        ::check_particles_exist(*get_system(), all_ids);
+        ::replace_owned_bonds(*get_system(), std::array<int, 1>{{m_pid}},
+                              std::span(&bonds_ids, 1),
+                              std::span(&bonds_partner_ids, 1));
       });
-      // Remove old bonds owned by this particle
-      delete_owned_bonds();
-      // Add new bonds
-      for (std::size_t i = 0; i < bonds_ids.size(); i += 1) {
-        std::vector<int> particle_ids = {m_pid};
-        std::ranges::copy(bonds_partner_ids[i],
-                          std::back_inserter(particle_ids));
-        ::add_bond(*get_system(), bonds_ids[i], particle_ids);
-      }
       get_system()->on_particle_change();
     }
 #ifdef ESPRESSO_EXCLUSIONS
@@ -652,29 +632,20 @@ Variant ParticleHandle::do_call_method(std::string const &name,
     return get_bonded_ias()->call_method("get_bond", params);
   }
   if (name == "get_bonds_view") {
-    // The bonds reside on the rank of the particle: every rank contributes
-    // the bonds it knows, and the head node gathers them. Only the bonds
-    // this particle owns are exposed to Python.
-    auto const &cell_structure = get_cell_structure()->get_cell_structure();
-    std::vector<int> encoded;
-    auto const *p = cell_structure.get_local_particle(m_pid);
-    if (p != nullptr and not p->is_ghost()) {
-      for (auto const bond : cell_structure.bond_table().owned(m_pid)) {
-        BondEncoding::append(encoded, bond);
-      }
-    }
-    Utils::Mpi::gather_buffer(encoded, context()->get_comm());
+    // Only the bonds this particle owns are exposed to Python.
+    auto const pids = std::array<int, 1>{{m_pid}};
+    auto const gathered =
+        ::gather_owned_bonds(*get_system(), pids, context()->get_comm());
     if (not context()->is_head_node()) {
       return {};
     }
     // one entry per bond: the bond id, then the partners
+    auto bonds_of = ::decode_owned_bonds(gathered);
     std::vector<std::vector<Variant>> bonds_flat;
-    for (auto rest = std::span<const int>(encoded); not rest.empty();) {
-      auto const [bond, next] = BondEncoding::read(rest);
+    for (auto const &bond : bonds_of[m_pid]) {
       std::vector<Variant> bond_flat{bond.bond_id()};
       std::ranges::copy(bond.partner_ids(), std::back_inserter(bond_flat));
       bonds_flat.emplace_back(std::move(bond_flat));
-      rest = next;
     }
     return make_vector_of_variants(bonds_flat);
   }

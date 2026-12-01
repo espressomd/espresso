@@ -65,17 +65,6 @@ void BondBreakage::queue_breakage(int particle_id,
   }
 }
 
-/** @brief Combine the elements collected on all MPI ranks, in rank order,
- *  into the same vector on every rank. */
-template <typename T>
-static std::vector<T> gather_on_all_ranks(std::vector<T> elements) {
-  if (comm_cart.size() > 1) {
-    Utils::Mpi::gather_buffer(elements, comm_cart);
-    boost::mpi::broadcast(comm_cart, elements, 0);
-  }
-  return elements;
-}
-
 /** @brief Constructs the actions to take for a breakage queue entry */
 static ActionSet actions_for_breakage(CellStructure const &cell_structure,
                                       QueueEntry const &e,
@@ -171,8 +160,7 @@ public:
                                    (ids[0] == id2 and ids[1] == id1));
     };
     for (auto const pid : {id1, id2}) {
-      auto *p = system.cell_structure->get_local_particle(pid);
-      if (p != nullptr and not p->is_ghost()) {
+      if (system.cell_structure->get_non_ghost_particle(pid)) {
         system.cell_structure->bond_table().remove_if(pid, connects);
       }
     }
@@ -180,7 +168,8 @@ public:
 };
 
 void BondBreakage::process_queue_impl(System::System &system) {
-  auto const global_queue = gather_on_all_ranks(m_queue);
+  auto global_queue = m_queue;
+  Utils::Mpi::all_gather_buffer(global_queue, comm_cart);
   auto &cell_structure = *system.cell_structure;
 
   if (global_queue.empty()) {
@@ -208,8 +197,8 @@ void BondBreakage::process_queue_impl(System::System &system) {
                       std::back_inserter(target));
   }
   if (has_local_actions) {
-    std::ranges::copy(gather_on_all_ranks(std::move(local_actions)),
-                      std::back_inserter(actions));
+    Utils::Mpi::all_gather_buffer(local_actions, comm_cart);
+    std::ranges::copy(local_actions, std::back_inserter(actions));
   }
 
   // execute every action once, on every rank and in the same order

@@ -74,10 +74,7 @@ inline void place_vs_and_relate_to_particle(
 
 inline auto gather_collision_queue(std::vector<CollisionPair> const &local) {
   auto global = local;
-  if (::comm_cart.size() > 1) {
-    Utils::Mpi::gather_buffer(global, ::comm_cart);
-    boost::mpi::broadcast(::comm_cart, global, 0);
-  }
+  Utils::Mpi::all_gather_buffer(global, ::comm_cart);
   return global;
 }
 
@@ -137,8 +134,7 @@ inline auto add_bind_centers(std::vector<CollisionPair> const &collision_queue,
     ::add_bond(system, bond_id, {c.first, c.second});
     // local list for this step: only the rank where c.first is a real
     // (non-ghost) particle adds it
-    auto const *p = cell_structure.get_local_particle(c.first);
-    if (p and not p->is_ghost()) {
+    if (cell_structure.get_non_ghost_particle(c.first)) {
       cell_structure.add_new_bond(bond_id, {c.first, c.second});
     }
   }

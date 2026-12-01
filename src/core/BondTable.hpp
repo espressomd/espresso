@@ -144,11 +144,11 @@ read(std::span<const int> buffer) {
  * order, and is stored at most once: e.g. (1, 2) and (2, 1) are different
  * bonds, but (1, 2) cannot be stored twice.
  *
- * The rows are scanned linearly to build the flat bond lists of the force
- * kernels (@ref rows()). An index from every local particle to the rows it
- * participates in serves the per-particle queries. A second index lists,
- * for every participant residing on another rank, the rows it appears in,
- * so that all bonds of a particle can be removed on every rank without
+ * An index from every local particle to the rows it participates in
+ * serves the per-particle queries, e.g. the bonds a particle owns, from
+ * which the flat bond lists of the force kernels are built. A second index
+ * lists, for every participant residing on another rank, the rows it appears
+ * in, so that all bonds of a particle can be removed on every rank without
  * communication (@ref remove_bonds_of()). Only bonds across rank
  * boundaries have entries in that second index.
  */

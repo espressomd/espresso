@@ -25,6 +25,7 @@
 
 #include <boost/mpi/collectives.hpp>
 #include <boost/mpi/communicator.hpp>
+#include <boost/serialization/vector.hpp>
 
 #include <algorithm>
 #include <type_traits>
@@ -80,6 +81,26 @@ void gather_buffer(std::vector<T, Allocator> &buffer,
     /* Send data */
     gatherv(comm, buffer.data(), n_elem, static_cast<T *>(nullptr), nullptr,
             nullptr, root);
+  }
+}
+
+/**
+ * @brief Combine buffers with different size on each node into the same
+ * buffer on all nodes.
+ *
+ * The buffers are gathered on the head node in rank order (see
+ * @ref gather_buffer()) and the result is broadcast. A no-op on a single
+ * rank.
+ *
+ * @param buffer The local buffer, replaced by the combined buffer.
+ * @param comm The MPI communicator.
+ */
+template <typename T, class Allocator>
+void all_gather_buffer(std::vector<T, Allocator> &buffer,
+                       boost::mpi::communicator const &comm) {
+  if (comm.size() > 1) {
+    gather_buffer(buffer, comm);
+    boost::mpi::broadcast(comm, buffer, 0);
   }
 }
 } // namespace Mpi

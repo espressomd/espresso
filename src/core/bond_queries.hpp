@@ -40,38 +40,18 @@
 #include <utility>
 
 /**
- * @brief Find the first bond owned by a particle whose bond id is accepted
- * by @p pred.
+ * @brief Find the first bond of a range whose bond id is accepted by
+ * @p pred.
  *
- * @param bond_table  Bonds of the local particles.
- * @param p           Local particle.
- * @param pred        Callable <tt>bool(int bond_id)</tt>.
+ * @param bonds  Range of @ref BondRecord, e.g. the bonds a particle owns
+ *               (@ref BondTable::owned()) or participates in
+ *               (@ref BondTable::view()).
+ * @param pred   Callable <tt>bool(int bond_id)</tt>.
  * @return The bond id, if any.
  */
-template <typename Pred>
-inline std::optional<int> find_owned_bond_id(BondTable const &bond_table,
-                                             Particle const &p, Pred &&pred) {
-  for (auto const bond : bond_table.owned(p.id())) {
-    if (pred(bond.bond_id())) {
-      return bond.bond_id();
-    }
-  }
-  return std::nullopt;
-}
-
-/**
- * @brief Find the first bond a particle participates in, whether it owns
- * it or not, whose bond id is accepted by @p pred.
- *
- * @param bond_table  Bonds of the local particles.
- * @param p           Local particle.
- * @param pred        Callable <tt>bool(int bond_id)</tt>.
- * @return The bond id, if any.
- */
-template <typename Pred>
-inline std::optional<int> find_bond_id_with(BondTable const &bond_table,
-                                            Particle const &p, Pred &&pred) {
-  for (auto const bond : bond_table.view(p.id())) {
+template <typename Bonds, typename Pred>
+inline std::optional<int> first_bond_id(Bonds &&bonds, Pred &&pred) {
+  for (auto const bond : bonds) {
     if (pred(bond.bond_id())) {
       return bond.bond_id();
     }

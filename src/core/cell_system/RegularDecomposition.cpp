@@ -156,6 +156,10 @@ void RegularDecomposition::exchange_neighbors(
                            node_neighbors[2 * dir], 0, recv_l);
 
       send_l.particles.clear();
+      // nothing is received from the right: drop what is left over from
+      // the previous direction, so that both messages are unpacked alike
+      recv_r.particles.clear();
+      recv_r.data.clear();
     } else {
       using boost::mpi::request;
       using Utils::Mpi::isendrecv;
@@ -174,10 +178,10 @@ void RegularDecomposition::exchange_neighbors(
 
       send_l.particles.clear();
       send_r.particles.clear();
-      unpack_migration(recv_r.particles, recv_r.data);
     }
 
     unpack_migration(recv_l.particles, recv_l.data);
+    unpack_migration(recv_r.particles, recv_r.data);
     move_if_local(recv_l.particles, pl, modified_cells);
     move_if_local(recv_r.particles, pl, modified_cells);
   }

@@ -429,11 +429,6 @@ void CellStructure::set_index_map() {
   for (auto const &counts : thread_counts) {
     max_id = std::max(counts.max_id, max_id);
   }
-  // Drop the free rows of the bond table when they dominate, so that its
-  // memory does not depend on the largest number of bonds ever held.
-  if (m_bond_table.is_wasteful()) {
-    m_bond_table.compact();
-  }
   for (auto &p : ghost_particles()) {
     auto const *local_particle = get_local_particle(p.id());
     if (not local_particle or not local_particle->is_ghost()) {
@@ -751,6 +746,13 @@ void CellStructure::resort_particles(bool global_flag) {
 
   for (auto d : diff) {
     std::visit(UpdateParticleIndexVisitor{this}, d);
+  }
+
+  // Migration frees the rows of the bonds that left this rank: drop the
+  // free rows of the bond table when they dominate, so that its memory
+  // does not depend on the largest number of bonds ever held.
+  if (m_bond_table.is_wasteful()) {
+    m_bond_table.compact();
   }
 
   auto const &lebc = get_system().box_geo->lees_edwards_bc();

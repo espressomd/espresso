@@ -79,24 +79,23 @@ template <class T> struct DefaultInitAllocator : std::allocator<T> {
  * @brief Class that stores marshalled data for ghost communications.
  * To store and retrieve data, use the adapter classes below.
  *
- * Invariant: every byte in the non-bond buffer is written by the caller
+ * Invariant: every byte in the buffer is written by the caller
  * (pack_cells / MPI irecv) before it is read (unpack_cells / add_forces).
  * The buffer therefore uses a default-init allocator so that resize()-on-grow
  * does not zero-fill bytes that will be immediately overwritten, eliminating
  * the `__memset_avx2` overhead visible in perf profiles at large particle
- * counts.  The bond buffer is kept as a plain std::vector<char> because it is
- * serialized via boost.mpi (which requires exact byte semantics) and is on the
- * cold resort-only path.
+ * counts. Bonds are not part of the ghost communication: they are stored in
+ * the bond table of the cell structure.
  */
 class CommBuf {
   using ByteVec = std::vector<char, detail::DefaultInitAllocator<char>>;
 
 public:
-  /** Returns a pointer to the non-bond storage. */
+  /** Returns a pointer to the storage. */
   char *data() { return buf.data(); }
   const char *data() const { return buf.data(); }
 
-  /** Returns the number of elements in the non-bond storage. */
+  /** Returns the number of elements in the storage. */
   std::size_t size() const { return buf.size(); }
 
   /**
@@ -185,7 +184,7 @@ void add_dip_fld(CommBuf &buf, std::span<ParticleList *const> cells);
  *
  * For GHOSTTRANS_PARTNUM, resizes dst to match src.
  * Otherwise serializes each particle from src and deserializes into dst,
- * applying the shift and folding the position. Bond data is copied directly.
+ * applying the shift and folding the position.
  *
  * @param src        Source particle list.
  * @param dst        Destination particle list.

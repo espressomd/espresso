@@ -224,12 +224,13 @@ BOOST_FIXTURE_TEST_CASE(bond_queries, RemoveAllParticles) {
       BOOST_CHECK_EQUAL(bond.partner_ids()[1], 3);
     }
 
-    /* find_owned_bond_id() and find_bond_id_with() */
+    /* first_bond_id() on the owned bonds and on all bonds */
     auto const is_angle = [=](int id) { return id == angle_bond_id; };
-    BOOST_CHECK(not find_owned_bond_id(store, *p1, is_angle));
-    BOOST_CHECK(find_bond_id_with(store, *p1, is_angle) == angle_bond_id);
-    BOOST_CHECK(find_owned_bond_id(store, *p2, is_angle) == angle_bond_id);
-    BOOST_CHECK(not find_bond_id_with(store, *p4, is_angle));
+    BOOST_CHECK(not first_bond_id(store.owned(p1->id()), is_angle));
+    BOOST_CHECK(first_bond_id(store.view(p1->id()), is_angle) == angle_bond_id);
+    BOOST_CHECK(first_bond_id(store.owned(p2->id()), is_angle) ==
+                angle_bond_id);
+    BOOST_CHECK(not first_bond_id(store.view(p4->id()), is_angle));
 
     /* pair_bond_exists() finds a pair bond whichever particle owns it */
     BOOST_CHECK(pair_bond_exists(store, *p1, *p2, pair_bond_id));

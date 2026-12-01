@@ -31,7 +31,6 @@
 #include "ParticleRange.hpp"
 #include "algorithm/link_cell.hpp"
 #include "bond_error.hpp"
-#include "bond_queries.hpp"
 #include "cell_system/Cell.hpp"
 #include "cell_system/CellStructureType.hpp"
 #include "cell_system/LocalBondState.hpp"
@@ -387,6 +386,25 @@ public:
       return nullptr;
 
     return m_particle_index[static_cast<unsigned int>(id)];
+  }
+
+  /**
+   * @brief Get a particle by id if it resides on this rank, i.e. it is
+   * local and not a ghost.
+   *
+   * @param id Particle to get.
+   * @return Pointer to particle if it is local and not a ghost,
+   *         nullptr otherwise.
+   */
+  Particle *get_non_ghost_particle(int id) {
+    auto *p = get_local_particle(id);
+    return (p != nullptr and not p->is_ghost()) ? p : nullptr;
+  }
+
+  /** @copydoc get_non_ghost_particle */
+  Particle const *get_non_ghost_particle(int id) const {
+    auto const *p = get_local_particle(id);
+    return (p != nullptr and not p->is_ghost()) ? p : nullptr;
   }
 
   template <class InputRange, class OutputIterator>
@@ -766,7 +784,8 @@ public:
    *         not found on this MPI rank.
    */
   auto resolve_bond_partners(std::span<const int> partner_ids) {
-    using Partners = boost::container::static_vector<Particle *, 4>;
+    using Partners =
+        boost::container::static_vector<Particle *, max_bond_particles>;
     Partners partners;
     get_local_particles(partner_ids, std::back_inserter(partners));
 
@@ -1088,8 +1107,7 @@ public:
    *
    * Visits every bond with one to three partners exactly once, on the MPI
    * rank that owns its first particle. The bonds are read from the flat
-   * bond lists when these are valid, and from the bonds stored in the
-   * particles otherwise;
+   * bond lists when these are valid, and from the bond table otherwise;
    * the order in which bonds are visited is unspecified.
    *
    * @param bond_kernel Kernel to apply, invoked with

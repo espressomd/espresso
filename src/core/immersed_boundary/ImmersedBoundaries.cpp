@@ -84,7 +84,7 @@ void ImmersedBoundaries::init_volume_conservation(CellStructure &cs) {
 static IBMVolCons const *
 vol_cons_parameters(BondedInteractionsMap const &bonded_ias,
                     BondTable const &bond_table, Particle const &p1) {
-  auto const bond_id = find_owned_bond_id(bond_table, p1, [&](int id) {
+  auto const bond_id = first_bond_id(bond_table.owned(p1.id()), [&](int id) {
     return std::holds_alternative<IBMVolCons>(*bonded_ias.at(id));
   });
 

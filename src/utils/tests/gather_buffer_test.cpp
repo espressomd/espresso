@@ -29,6 +29,7 @@
 #include <boost/mpi.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -162,6 +163,22 @@ BOOST_AUTO_TEST_CASE(non_trivial_type) {
       BOOST_CHECK(e == s);
     }
   }
+}
+
+BOOST_AUTO_TEST_CASE(all_gather) {
+  boost::mpi::communicator world;
+  auto const n = world.size();
+
+  // rank r contributes r copies of r, combined in rank order on all ranks
+  std::vector<int> buf(static_cast<std::size_t>(world.rank()), world.rank());
+  Utils::Mpi::all_gather_buffer(buf, world);
+
+  std::vector<int> expected;
+  for (int rank = 0; rank < n; ++rank) {
+    expected.insert(expected.end(), static_cast<std::size_t>(rank), rank);
+  }
+  BOOST_CHECK_EQUAL_COLLECTIONS(buf.begin(), buf.end(), expected.begin(),
+                                expected.end());
 }
 
 int main(int argc, char **argv) {

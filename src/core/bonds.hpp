@@ -44,6 +44,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -219,6 +220,53 @@ void check_bond_can_be_removed(System::System const &system, int bond_id,
  * @ref System::System::on_particle_change().
  */
 void remove_owned_bonds(System::System &system, std::span<const int> pids);
+
+/**
+ * @brief Gather the bonds owned by particles on the head node.
+ *
+ * Every rank encodes the bonds owned by the particles of @p pids that
+ * reside on it. Collective: must be called on all ranks of @p comm.
+ *
+ * @return On the head node, for every particle found on some rank:
+ *         its id, its number of owned bonds, then these bonds in the
+ *         format of @ref BondEncoding. Read it with
+ *         @ref decode_owned_bonds(). Unspecified on the other ranks.
+ */
+std::vector<int> gather_owned_bonds(System::System const &system,
+                                    std::span<const int> pids,
+                                    boost::mpi::communicator const &comm);
+
+/**
+ * @brief Decode the result of @ref gather_owned_bonds().
+ * @return For every particle found, its owned bonds, which refer to
+ *         @p gathered.
+ */
+std::unordered_map<int, std::vector<BondRecord>>
+decode_owned_bonds(std::span<const int> gathered);
+
+/**
+ * @brief Replace the bonds owned by particles.
+ *
+ * The new bonds are validated first: nothing changes if one of them is
+ * malformed or refers to a particle that doesn't exist. Then the bonds
+ * owned by every particle of @p pids are removed, before any new bond is
+ * added, so that a new bond between two of the particles is not removed
+ * again. Bonds owned by other particles are left untouched.
+ *
+ * Must be called on all MPI ranks with the same arguments (collective).
+ * The caller is responsible for calling
+ * @ref System::System::on_particle_change().
+ *
+ * @param system       The system.
+ * @param pids         The particles whose bonds are replaced.
+ * @param bond_ids     Per particle, the bond id of every new bond.
+ * @param partner_ids  Per particle, the partners of every new bond.
+ * @throw std::invalid_argument if the bonds are malformed.
+ */
+void replace_owned_bonds(
+    System::System &system, std::span<const int> pids,
+    std::span<const std::vector<int>> bond_ids,
+    std::span<const std::vector<std::vector<int>>> partner_ids);
 
 /**
  * @brief Remove a bond between particles.

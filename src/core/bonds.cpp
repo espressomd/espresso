@@ -54,8 +54,7 @@ Particle *local_particle(System::System const &system, int pid) {
   if (pid < 0) {
     return nullptr;
   }
-  auto *p = system.cell_structure->get_local_particle(pid);
-  return (p != nullptr and not p->is_ghost()) ? p : nullptr;
+  return system.cell_structure->get_non_ghost_particle(pid);
 }
 
 /** @brief The distinct participants of a bond residing on this rank. */
@@ -114,6 +113,36 @@ void remove_owned_bonds(System::System &system, std::span<const int> pids) {
   for (auto const pid : pids) {
     bond_table.remove_bonds_of_if(
         pid, [pid](BondRecord const &bond) { return bond.owner_id() == pid; });
+  }
+}
+
+void replace_owned_bonds(
+    System::System &system, std::span<const int> pids,
+    std::span<const std::vector<int>> bond_ids,
+    std::span<const std::vector<std::vector<int>>> partner_ids) {
+  if (bond_ids.size() != pids.size() or partner_ids.size() != pids.size()) {
+    throw std::invalid_argument("Every particle needs a list of bonds");
+  }
+  // the participants of every new bond, owner first
+  std::vector<std::pair<int, std::vector<int>>> new_bonds;
+  std::vector<int> all_ids(pids.begin(), pids.end());
+  for (std::size_t i = 0u; i < pids.size(); ++i) {
+    if (bond_ids[i].size() != partner_ids[i].size()) {
+      throw std::invalid_argument(
+          "Every bond needs a bond id and a list of partners");
+    }
+    for (std::size_t j = 0u; j < bond_ids[i].size(); ++j) {
+      std::vector<int> particle_ids = {pids[i]};
+      std::ranges::copy(partner_ids[i][j], std::back_inserter(particle_ids));
+      check_bond_shape(system, bond_ids[i][j], particle_ids);
+      std::ranges::copy(partner_ids[i][j], std::back_inserter(all_ids));
+      new_bonds.emplace_back(bond_ids[i][j], std::move(particle_ids));
+    }
+  }
+  check_particles_exist(system, all_ids);
+  remove_owned_bonds(system, pids);
+  for (auto const &[bond_id, particle_ids] : new_bonds) {
+    add_bond(system, bond_id, particle_ids);
   }
 }
 
@@ -307,12 +336,51 @@ void check_bonded_interaction_unused(System::System const &system,
   }
 }
 
+std::vector<int> gather_owned_bonds(System::System const &system,
+                                    std::span<const int> pids,
+                                    boost::mpi::communicator const &comm) {
+  auto const &bond_table = system.cell_structure->bond_table();
+  std::vector<int> encoded;
+  for (auto const pid : pids) {
+    if (local_particle(system, pid) == nullptr) {
+      continue;
+    }
+    encoded.push_back(pid);
+    auto const n_bonds_pos = encoded.size();
+    encoded.push_back(0);
+    for (auto const bond : bond_table.owned(pid)) {
+      BondEncoding::append(encoded, bond);
+      ++encoded[n_bonds_pos];
+    }
+  }
+  Utils::Mpi::gather_buffer(encoded, comm);
+  return encoded;
+}
+
+std::unordered_map<int, std::vector<BondRecord>>
+decode_owned_bonds(std::span<const int> gathered) {
+  std::unordered_map<int, std::vector<BondRecord>> bonds_of;
+  for (auto rest = gathered; not rest.empty();) {
+    if (rest.size() < 2u or rest[1] < 0) {
+      throw std::invalid_argument("Malformed bond data");
+    }
+    auto const pid = rest[0];
+    auto const n_bonds = rest[1];
+    rest = rest.subspan(2u);
+    auto &bonds = bonds_of[pid];
+    bonds.clear(); // a particle given twice is encoded twice
+    for (int i = 0; i < n_bonds; ++i) {
+      auto const [bond, next] = BondEncoding::read(rest);
+      bonds.push_back(bond);
+      rest = next;
+    }
+  }
+  return bonds_of;
+}
+
 void sync_bond_tuples(std::vector<BondTuple> &tuples,
                       boost::mpi::communicator const &comm) {
-  if (comm.size() > 1) {
-    Utils::Mpi::gather_buffer(tuples, comm);
-    boost::mpi::broadcast(comm, tuples, 0);
-  }
+  Utils::Mpi::all_gather_buffer(tuples, comm);
 }
 
 std::vector<BondTuple> gather_bonds_of_particles(
@@ -340,17 +408,8 @@ constexpr std::size_t bond_fetch_cache_max_size = std::size_t{1} << 20;
 } // namespace
 
 static void mpi_gather_owned_bonds_local(std::vector<int> const &pids) {
-  auto const &system = System::get_system();
-  auto const &bond_table = system.cell_structure->bond_table();
-  std::vector<BondTuple> bonds;
-  for (auto const pid : pids) {
-    if (local_particle(system, pid) != nullptr) {
-      for (auto const bond : bond_table.owned(pid)) {
-        bonds.push_back(BondTuple::from(bond));
-      }
-    }
-  }
-  Utils::Mpi::gather_buffer(bonds, ::comm_cart);
+  auto const gathered =
+      gather_owned_bonds(System::get_system(), pids, ::comm_cart);
   if (::comm_cart.rank() == 0) {
     if (bond_fetch_cache.size() + pids.size() > bond_fetch_cache_max_size) {
       bond_fetch_cache.clear();
@@ -358,9 +417,11 @@ static void mpi_gather_owned_bonds_local(std::vector<int> const &pids) {
     for (auto const pid : pids) {
       bond_fetch_cache[pid].clear();
     }
-    for (auto &bond : bonds) {
-      auto const owner_id = bond.particle_ids.front();
-      bond_fetch_cache[owner_id].emplace_back(std::move(bond));
+    for (auto const &[pid, bonds] : decode_owned_bonds(gathered)) {
+      auto &cached = bond_fetch_cache[pid];
+      for (auto const &bond : bonds) {
+        cached.emplace_back(BondTuple::from(bond));
+      }
     }
   }
 }

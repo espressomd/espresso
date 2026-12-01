@@ -55,42 +55,7 @@ static void set_particles_bonds(
     std::vector<std::vector<int>> const &all_bonds_ids,
     std::vector<std::vector<std::vector<int>>> const &all_bonds_partner_ids,
     ::System::System &system) {
-  // Validate the new bonds before touching the old ones
-  {
-    if (all_bonds_ids.size() != pids.size() or
-        all_bonds_partner_ids.size() != pids.size()) {
-      throw std::invalid_argument("Every particle needs a list of bonds");
-    }
-    std::vector<int> all_ids(pids.begin(), pids.end());
-    for (std::size_t i = 0; i < pids.size(); ++i) {
-      if (all_bonds_ids[i].size() != all_bonds_partner_ids[i].size()) {
-        throw std::invalid_argument(
-            "Every bond needs a bond id and a list of partners");
-      }
-      for (std::size_t j = 0; j < all_bonds_ids[i].size(); ++j) {
-        std::vector<int> particle_ids = {pids[i]};
-        std::ranges::copy(all_bonds_partner_ids[i][j],
-                          std::back_inserter(particle_ids));
-        ::check_bond_shape(system, all_bonds_ids[i][j], particle_ids);
-        std::ranges::copy(all_bonds_partner_ids[i][j],
-                          std::back_inserter(all_ids));
-      }
-    }
-    ::check_particles_exist(system, all_ids);
-  }
-  // Remove the bonds owned by every particle of the slice before adding
-  // any new bond, so that a new bond between two particles of the slice is
-  // not removed again when its partner is processed. Bonds owned by
-  // particles outside the slice are left untouched.
-  ::remove_owned_bonds(system, pids);
-  for (std::size_t i = 0; i < pids.size(); ++i) {
-    for (std::size_t j = 0; j < all_bonds_ids[i].size(); ++j) {
-      std::vector<int> particle_ids = {pids[i]};
-      std::ranges::copy(all_bonds_partner_ids[i][j],
-                        std::back_inserter(particle_ids));
-      ::add_bond(system, all_bonds_ids[i][j], particle_ids);
-    }
-  }
+  ::replace_owned_bonds(system, pids, all_bonds_ids, all_bonds_partner_ids);
   system.on_particle_change();
 }
 
@@ -195,49 +160,23 @@ void ParticleSlice::do_construct(VariantMap const &params) {
 }
 
 Variant ParticleSlice::get_particles_bonds() const {
-  // Every rank encodes the bonds owned by the particles of the selection
-  // that reside on it, as [pid, n_bonds, bonds...], and the head node
-  // gathers them in one go.
-  auto const &cell_structure = *get_cell_structure();
-  auto const &bond_table = cell_structure.bond_table();
-  std::vector<int> encoded;
-  for (auto const pid : m_id_selection) {
-    auto const *p = cell_structure.get_local_particle(pid);
-    if (p == nullptr or p->is_ghost()) {
-      continue;
-    }
-    encoded.push_back(pid);
-    auto const n_bonds_pos = encoded.size();
-    encoded.push_back(0);
-    for (auto const bond : bond_table.owned(pid)) {
-      BondEncoding::append(encoded, bond);
-      ++encoded[n_bonds_pos];
-    }
-  }
-  Utils::Mpi::gather_buffer(encoded, context()->get_comm());
+  auto const gathered = ::gather_owned_bonds(*get_system(), m_id_selection,
+                                             context()->get_comm());
   if (not context()->is_head_node()) {
     return {};
   }
+  auto bonds_of = ::decode_owned_bonds(gathered);
   // per particle, one entry per bond: the bond id, then the partners
-  std::unordered_map<int, std::vector<Variant>> bonds_of;
-  for (auto rest = std::span<const int>(encoded); not rest.empty();) {
-    auto const pid = rest[0];
-    auto const n_bonds = rest[1];
-    rest = rest.subspan(2u);
-    auto &bonds = bonds_of[pid];
-    bonds.clear(); // a particle selected twice is encoded twice
-    for (int i = 0; i < n_bonds; ++i) {
-      auto const [bond, next] = BondEncoding::read(rest);
-      std::vector<Variant> bond_flat{bond.bond_id()};
-      std::ranges::copy(bond.partner_ids(), std::back_inserter(bond_flat));
-      bonds.emplace_back(std::move(bond_flat));
-      rest = next;
-    }
-  }
   std::vector<Variant> result;
   result.reserve(m_id_selection.size());
   for (auto const pid : m_id_selection) {
-    result.emplace_back(bonds_of[pid]);
+    std::vector<Variant> bonds;
+    for (auto const &bond : bonds_of[pid]) {
+      std::vector<Variant> bond_flat{bond.bond_id()};
+      std::ranges::copy(bond.partner_ids(), std::back_inserter(bond_flat));
+      bonds.emplace_back(std::move(bond_flat));
+    }
+    result.emplace_back(std::move(bonds));
   }
   return result;
 }
