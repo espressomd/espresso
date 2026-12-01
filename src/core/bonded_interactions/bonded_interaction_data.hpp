@@ -54,8 +54,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -141,6 +143,16 @@ public:
   virtual void activate_bond(mapped_type const &ptr);
   virtual void deactivate_bond(mapped_type const &ptr);
   mapped_type const &at(key_type const &key) const { return m_params.at(key); }
+  /**
+   * @brief Parameters of a bonded interaction, for the bond kernels.
+   * Unlike @ref at(), the lookup is a plain array access, but the key
+   * must exist.
+   */
+  Bonded_IA_Parameters const &params(key_type key) const {
+    assert(key >= 0 and static_cast<std::size_t>(key) < m_params_by_key.size());
+    assert(m_params_by_key[static_cast<std::size_t>(key)] != nullptr);
+    return *m_params_by_key[static_cast<std::size_t>(key)];
+  }
   bool contains(key_type const &key) const { return m_params.contains(key); }
   bool empty() const { return m_params.empty(); }
   auto size() const { return m_params.size(); }
@@ -208,9 +220,16 @@ public:
    */
   template <typename BondType>
   bool pair_bond_exists_between(Particle const &p1, Particle const &p2) const {
+    if constexpr (std::is_same_v<BondType, ThermalizedBond>) {
+      // skip the bond table lookup when no such bond can exist; the
+      // counter is negative while it is being recomputed
+      if (n_thermalized_bonds == 0) {
+        return false;
+      }
+    }
     assert(m_bond_table);
     return ::pair_bond_exists(*m_bond_table, p1, p2, [this](int bond_id) {
-      return std::holds_alternative<BondType>(*at(bond_id));
+      return std::holds_alternative<BondType>(params(bond_id));
     });
   }
 
@@ -226,6 +245,8 @@ public:
 
 private:
   container_type m_params = {};
+  /** @brief Parameters indexed by key, see @ref params(). */
+  std::vector<Bonded_IA_Parameters const *> m_params_by_key;
   key_type next_key = static_cast<key_type>(0);
   int n_thermalized_bonds = 0;
 #ifdef ESPRESSO_BOND_CONSTRAINT

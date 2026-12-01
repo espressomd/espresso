@@ -33,7 +33,8 @@
  * on this MPI rank.
  *
  * Each row holds the particles of one bond, the owner first, as indices
- * into the particle arrays.
+ * into the particle arrays. The views can hold more rows than
+ * @ref count, so that their memory is reused when the list is refilled.
  */
 template <std::size_t N> struct LocalBondList {
   using execution_space = Kokkos::DefaultHostExecutionSpace;
@@ -49,12 +50,10 @@ template <std::size_t N> struct LocalBondList {
   IdsType ids;
 
   /**
-   * @brief Replace the content of the list.
-   * @param rows      Particle indices, @p N per bond, one bond after the
-   *                  other.
-   * @param bond_ids  Per bond, the key of the bonded interaction.
+   * @brief Make the list hold @p n_rows bonds, which the caller fills in.
+   * The memory is kept if it suffices; registered new bonds are dropped.
    */
-  void assign(std::span<const int> rows, std::span<const int> bond_ids);
+  void resize(int n_rows);
 
   /** @brief Empty the list and release its memory. */
   void clear();
@@ -65,10 +64,14 @@ template <std::size_t N> struct LocalBondList {
 #ifdef ESPRESSO_COLLISION_DETECTION
   /**
    * @brief Register a bond created after the list was filled.
-   * It is counted right away, but only stored by @ref merge_new_bonds().
+   * It is neither stored nor counted before @ref merge_new_bonds(), so that
+   * the bond loops never see a row that is not filled.
    */
   void add_new_bond(int bond_id, std::span<const int> particle_ids,
                     IdToIndex const &id_to_index);
+
+  /** @brief Number of bonds registered but not merged yet. */
+  int n_new_bonds() const { return static_cast<int>(m_new_ids.size()); }
 
   /** @brief Forget the bonds that were registered but not merged. */
   void discard_new_bonds();
@@ -78,8 +81,14 @@ template <std::size_t N> struct LocalBondList {
 #endif // ESPRESSO_COLLISION_DETECTION
 
 private:
-  /** @brief Empty the list and make room for @p capacity bonds. */
-  void allocate(int capacity);
+  /**
+   * @brief Make room for @p n_rows bonds.
+   * @param n_rows  Required number of rows.
+   * @param keep    Whether the filled rows have to be kept. The memory then
+   *                grows geometrically, since bonds are appended in small
+   *                batches.
+   */
+  void reserve(std::size_t n_rows, bool keep);
 
 #ifdef ESPRESSO_COLLISION_DETECTION
   /** @brief Particle indices and bond ids of the registered bonds. */
@@ -92,11 +101,20 @@ private:
  * particles.
  */
 struct LocalBondState {
+  using execution_space = LocalBondList<2>::execution_space;
   using IdToIndex = LocalBondList<2>::IdToIndex;
+  using CountsType =
+      Kokkos::View<int *[3], Kokkos::LayoutRight, execution_space>;
 
   LocalBondList<2> pairs;
   LocalBondList<3> angles;
   LocalBondList<4> dihedrals;
+
+  /**
+   * @brief Scratch space to fill the lists in parallel: per particle, the
+   * number and then the first row of its bonds in each list.
+   */
+  CountsType counts;
 
   bool empty() const {
     return pairs.count == 0 and angles.count == 0 and dihedrals.count == 0;

@@ -579,11 +579,12 @@ public:
     return m_num_local_particles_cached;
   }
 #ifdef ESPRESSO_COLLISION_DETECTION
-  /** @brief Forget the bonds added to the flat bond lists with
-   *  @ref add_new_bond() since the last @ref rebuild_bond_list(). */
+  /** @brief Forget the bonds registered with @ref add_new_bond() since
+   *  the last @ref rebuild_bond_list(). */
   void clear_new_bonds();
-  /** @brief Add a bond between particles known on this rank to the flat
-   *  bond lists (@ref LocalBondState), without rebuilding them. */
+  /** @brief Register a bond between particles known on this rank for the
+   *  flat bond lists (@ref LocalBondState), without rebuilding them. The
+   *  bond is evaluated once it is stored by @ref rebuild_bond_list(). */
   void add_new_bond(int bond_id, std::vector<int> const &particle_ids);
   /** @brief Store the bonds added with @ref add_new_bond(). */
   void rebuild_bond_list();

@@ -75,7 +75,7 @@ struct PairBondsKernel {
 
     auto const i = bond_list(idx, 0);
     auto const j = bond_list(idx, 1);
-    auto const &iaparams = *bonded_ias.at(bond_id);
+    auto const &iaparams = bonded_ias.params(bond_id);
 
     auto const dx =
         box_geo.get_mi_vector(aosoa.get_vector_at(aosoa.position, i),
@@ -166,7 +166,7 @@ struct AngleBondsKernel {
     auto const i = bond_list(idx, 0);
     auto const j = bond_list(idx, 1);
     auto const k = bond_list(idx, 2);
-    auto const &iaparams = *bonded_ias.at(bond_id);
+    auto const &iaparams = bonded_ias.params(bond_id);
 
     auto const pos1 = aosoa.get_vector_at(aosoa.position, i);
     auto const pos2 = aosoa.get_vector_at(aosoa.position, j);
@@ -228,7 +228,7 @@ struct DihedralBondsKernel {
     auto const j = bond_list(idx, 1);
     auto const k = bond_list(idx, 2);
     auto const m = bond_list(idx, 3);
-    auto const &iaparams = *bonded_ias.at(bond_id);
+    auto const &iaparams = bonded_ias.params(bond_id);
 
     auto const pos1 = aosoa.get_vector_at(aosoa.position, i);
     auto const pos2 = aosoa.get_vector_at(aosoa.position, j);

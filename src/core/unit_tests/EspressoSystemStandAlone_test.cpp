@@ -636,32 +636,43 @@ BOOST_FIXTURE_TEST_CASE(espresso_system_stand_alone, ParticleFactory) {
     auto const n_new_pairs = has_particles(pair_pids) ? 1 : 0;
     auto const n_new_angles = has_particles(angle_pids) ? 1 : 0;
     auto const n_new_dihes = has_particles(dihe_pids) ? 1 : 0;
-    if (n_new_pairs) {
-      cs.add_new_bond(2, pair_pids); // local update
-    }
-    BOOST_CHECK_EQUAL(cs.bond_state().pairs.count, init_n_pairs + n_new_pairs);
-    BOOST_CHECK_EQUAL(cs.bond_state().angles.count, init_n_angles);
-    BOOST_CHECK_EQUAL(cs.bond_state().dihedrals.count, init_n_dihes);
-    if (n_new_angles) {
-      cs.add_new_bond(3, angle_pids); // local update
-    }
-    BOOST_CHECK_EQUAL(cs.bond_state().pairs.count, init_n_pairs + n_new_pairs);
-    BOOST_CHECK_EQUAL(cs.bond_state().angles.count,
-                      init_n_angles + n_new_angles);
-    BOOST_CHECK_EQUAL(cs.bond_state().dihedrals.count, init_n_dihes);
-    if (n_new_dihes) {
-      cs.add_new_bond(4, dihe_pids); // local update
-    }
-    BOOST_CHECK_EQUAL(cs.bond_state().pairs.count, init_n_pairs + n_new_pairs);
-    BOOST_CHECK_EQUAL(cs.bond_state().angles.count,
-                      init_n_angles + n_new_angles);
-    BOOST_CHECK_EQUAL(cs.bond_state().dihedrals.count,
-                      init_n_dihes + n_new_dihes);
+    auto const check_counts = [&cs](int n_pairs, int n_angles, int n_dihes) {
+      BOOST_CHECK_EQUAL(cs.bond_state().pairs.count, n_pairs);
+      BOOST_CHECK_EQUAL(cs.bond_state().angles.count, n_angles);
+      BOOST_CHECK_EQUAL(cs.bond_state().dihedrals.count, n_dihes);
+    };
+    auto const check_new = [&cs](int n_pairs, int n_angles, int n_dihes) {
+      BOOST_CHECK_EQUAL(cs.bond_state().pairs.n_new_bonds(), n_pairs);
+      BOOST_CHECK_EQUAL(cs.bond_state().angles.n_new_bonds(), n_angles);
+      BOOST_CHECK_EQUAL(cs.bond_state().dihedrals.n_new_bonds(), n_dihes);
+    };
+    auto const add_new_bonds = [&]() {
+      if (n_new_pairs) {
+        cs.add_new_bond(2, pair_pids); // local update
+      }
+      if (n_new_angles) {
+        cs.add_new_bond(3, angle_pids); // local update
+      }
+      if (n_new_dihes) {
+        cs.add_new_bond(4, dihe_pids); // local update
+      }
+    };
+    // new bonds are only counted once they are merged
+    add_new_bonds();
+    check_new(n_new_pairs, n_new_angles, n_new_dihes);
+    check_counts(init_n_pairs, init_n_angles, init_n_dihes);
     cs.clear_new_bonds();
+    check_new(0, 0, 0);
     cs.rebuild_bond_list();
-    BOOST_CHECK_EQUAL(cs.bond_state().pairs.count, init_n_pairs);
-    BOOST_CHECK_EQUAL(cs.bond_state().angles.count, init_n_angles);
-    BOOST_CHECK_EQUAL(cs.bond_state().dihedrals.count, init_n_dihes);
+    check_counts(init_n_pairs, init_n_angles, init_n_dihes);
+    // merged bonds are appended to the lists
+    add_new_bonds();
+    cs.rebuild_bond_list();
+    check_new(0, 0, 0);
+    check_counts(init_n_pairs + n_new_pairs, init_n_angles + n_new_angles,
+                 init_n_dihes + n_new_dihes);
+    // the bonds are not in the bond table: drop them from the lists
+    system.on_particle_change();
 #endif // ESPRESSO_COLLISION_DETECTION
   }
 

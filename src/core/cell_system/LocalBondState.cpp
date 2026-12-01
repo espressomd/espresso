@@ -23,23 +23,16 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <span>
-#include <utility>
 #include <vector>
 
-template <std::size_t N> void LocalBondList<N>::allocate(int capacity) {
-  // also drops pending new bonds, which would otherwise make the count
-  // inconsistent in a later discard_new_bonds() or merge_new_bonds()
-  reset();
-  auto const n_rows = static_cast<std::size_t>(capacity);
-  if (list.is_allocated()) {
-    Kokkos::realloc(Kokkos::view_alloc(Kokkos::WithoutInitializing), list,
-                    n_rows);
-    Kokkos::realloc(Kokkos::view_alloc(Kokkos::WithoutInitializing), ids,
-                    n_rows);
-  } else {
+template <std::size_t N>
+void LocalBondList<N>::reserve(std::size_t n_rows, bool keep) {
+  auto const alloc = Kokkos::view_alloc(Kokkos::WithoutInitializing);
+  if (not list.is_allocated()) {
     list =
         ListType(Kokkos::view_alloc(execution_space{},
                                     Kokkos::WithoutInitializing, "bond_list"),
@@ -47,7 +40,23 @@ template <std::size_t N> void LocalBondList<N>::allocate(int capacity) {
     ids = IdsType(Kokkos::view_alloc(execution_space{},
                                      Kokkos::WithoutInitializing, "bond_ids"),
                   n_rows);
+  } else if (list.extent(0) < n_rows) {
+    if (keep) {
+      auto const capacity = std::max(n_rows, 2u * list.extent(0));
+      Kokkos::resize(alloc, list, capacity);
+      Kokkos::resize(alloc, ids, capacity);
+    } else {
+      Kokkos::realloc(alloc, list, n_rows);
+      Kokkos::realloc(alloc, ids, n_rows);
+    }
   }
+}
+
+template <std::size_t N> void LocalBondList<N>::resize(int n_rows) {
+  assert(n_rows >= 0);
+  reset();
+  reserve(static_cast<std::size_t>(n_rows), false);
+  count = n_rows;
 }
 
 template <std::size_t N> void LocalBondList<N>::clear() {
@@ -63,25 +72,6 @@ template <std::size_t N> void LocalBondList<N>::reset() {
   m_new_list.clear();
   m_new_ids.clear();
 #endif
-}
-
-template <std::size_t N>
-void LocalBondList<N>::assign(std::span<const int> rows,
-                              std::span<const int> bond_ids) {
-  assert(rows.size() == N * bond_ids.size());
-  auto const n_rows = bond_ids.size();
-  allocate(static_cast<int>(n_rows));
-  // Copy through unmanaged views instead of element-wise View accesses:
-  // the message formatting of the Kokkos bounds check would otherwise
-  // trigger a static analyzer false positive (clang-analyzer ArrayBound).
-  using Unmanaged = Kokkos::MemoryTraits<Kokkos::Unmanaged>;
-  Kokkos::View<const int *[N], Kokkos::LayoutRight, Kokkos::HostSpace,
-               Unmanaged> const rows_view(rows.data(), n_rows);
-  Kokkos::View<const int *, Kokkos::LayoutRight, Kokkos::HostSpace,
-               Unmanaged> const ids_view(bond_ids.data(), n_rows);
-  Kokkos::deep_copy(list, rows_view);
-  Kokkos::deep_copy(ids, ids_view);
-  count = static_cast<int>(n_rows);
 }
 
 #ifdef ESPRESSO_COLLISION_DETECTION
@@ -100,11 +90,9 @@ void LocalBondList<N>::add_new_bond(int bond_id,
     m_new_list.emplace_back(index);
   }
   m_new_ids.emplace_back(bond_id);
-  count++;
 }
 
 template <std::size_t N> void LocalBondList<N>::discard_new_bonds() {
-  count -= static_cast<int>(m_new_ids.size());
   m_new_list.clear();
   m_new_ids.clear();
 }
@@ -114,38 +102,15 @@ template <std::size_t N> void LocalBondList<N>::merge_new_bonds() {
     return;
   }
   auto const n_new = m_new_ids.size();
-  auto const old_count = count - static_cast<int>(n_new);
-
-  auto const n_rows = static_cast<std::size_t>(count);
-  ListType merged_list(Kokkos::view_alloc(execution_space{},
-                                          Kokkos::WithoutInitializing,
-                                          "bond_list"),
-                       n_rows);
-  IdsType merged_ids(Kokkos::view_alloc(execution_space{},
-                                        Kokkos::WithoutInitializing,
-                                        "bond_ids"),
-                     n_rows);
-
-  Kokkos::deep_copy(
-      Kokkos::subview(merged_list, std::make_pair(0, old_count), Kokkos::ALL()),
-      Kokkos::subview(list, std::make_pair(0, old_count), Kokkos::ALL()));
-  Kokkos::deep_copy(Kokkos::subview(merged_ids, std::make_pair(0, old_count)),
-                    Kokkos::subview(ids, std::make_pair(0, old_count)));
-
-  Kokkos::parallel_for(
-      "merge_new_bonds",
-      Kokkos::RangePolicy<execution_space>(std::size_t{0}, n_new),
-      [&merged_list, &merged_ids, old_count, &new_list = m_new_list,
-       &new_ids = m_new_ids](std::size_t i) {
-        auto const row = old_count + static_cast<int>(i);
-        for (std::size_t col = 0u; col < N; ++col) {
-          merged_list(row, col) = new_list[i * N + col];
-        }
-        merged_ids(row) = new_ids[i];
-      });
-
-  list = merged_list;
-  ids = merged_ids;
+  auto const old_count = static_cast<std::size_t>(count);
+  reserve(old_count + n_new, true);
+  for (std::size_t i = 0u; i < n_new; ++i) {
+    for (std::size_t col = 0u; col < N; ++col) {
+      list(old_count + i, col) = m_new_list[i * N + col];
+    }
+    ids(old_count + i) = m_new_ids[i];
+  }
+  count += static_cast<int>(n_new);
   m_new_list.clear();
   m_new_ids.clear();
 }
@@ -159,6 +124,7 @@ void LocalBondState::clear() {
   pairs.clear();
   angles.clear();
   dihedrals.clear();
+  counts = CountsType();
 }
 
 void LocalBondState::reset() {

@@ -281,43 +281,122 @@ void CellStructure::reset_local_properties() {
 }
 
 void CellStructure::build_local_bond_lists() {
-  // Every bond enters the lists once, on the rank of its owner. Walking the
-  // particles in memory order sorts the bonds by the index of their owner,
-  // so that the bond loops access the particle data in memory order.
-  auto const &id_to_index = get_id_to_index();
-  // rows of particle indices and bond ids, for 2, 3 and 4 particles
-  std::array<std::vector<int>, 3> rows;
-  std::array<std::vector<int>, 3> bond_ids;
-  for (auto const *p : m_unique_particles) {
-    if (p->is_ghost()) {
-      continue;
-    }
-    for (auto const bond : m_bond_table.owned(p->id())) {
-      auto const ids = bond.particle_ids();
-      if (ids.size() < 2u) {
-        continue; // bonds without partners are not evaluated
+  // Every bond enters the lists once, on the rank of its owner. The bonds
+  // are sorted by the index of their owner, so that the bond loops access
+  // the particle data in memory order. The lists are filled in parallel:
+  // the bonds of every particle are counted, the counts are turned into
+  // offsets, and every particle then writes its bonds at its offsets.
+  using execution_space = LocalBondState::execution_space;
+  auto &bs = *m_bond_state;
+  auto const &bond_table = m_bond_table;
+  auto const &particles = m_unique_particles;
+  auto const n_part = particles.size();
+  // Reading the raw data keeps the message formatting of the Kokkos bounds
+  // check out of the paths of the static analyzer, which reports a false
+  // positive there (see LocalBondList::add_new_bond).
+  auto const *const index_of = get_id_to_index().data();
+  auto const n_ids = get_id_to_index().extent(0);
+  // A bond is evaluated if it has partners, which all are local or ghost
+  // particles, i.e. have an index.
+  auto const has_partners_here = [index_of, n_ids](BondRecord const &bond) {
+    auto const partner_ids = bond.partner_ids();
+    return not partner_ids.empty() and
+           std::ranges::all_of(partner_ids, [index_of, n_ids](int pid) {
+             return pid >= 0 and static_cast<std::size_t>(pid) < n_ids and
+                    index_of[pid] != -1;
+           });
+  };
+  if (bs.counts.extent(0) < n_part) {
+    bs.counts = LocalBondState::CountsType(
+        Kokkos::view_alloc(execution_space{}, Kokkos::WithoutInitializing,
+                           "bond_counts"),
+        n_part);
+  }
+  auto const &counts = bs.counts;
+  using Policy = Kokkos::RangePolicy<execution_space>;
+
+  int n_unresolved = 0;
+  Kokkos::parallel_reduce(
+      "count_local_bonds", Policy(std::size_t{0}, n_part),
+      [&](std::size_t const i, int &unresolved) {
+        std::array<int, 3> n_bonds{};
+        if (auto const &p = *particles[i]; not p.is_ghost()) {
+          for (auto const bond : bond_table.owned(p.id())) {
+            if (has_partners_here(bond)) {
+              ++n_bonds[bond.particle_ids().size() - 2u];
+            } else if (not bond.partner_ids().empty()) {
+              ++unresolved;
+            }
+          }
+        }
+        for (std::size_t k = 0u; k < 3u; ++k) {
+          counts(i, k) = n_bonds[k];
+        }
+      },
+      n_unresolved);
+
+  std::array<int, 3> n_rows{};
+  for (std::size_t k = 0u; k < 3u; ++k) {
+    Kokkos::parallel_scan(
+        "offset_local_bonds", Policy(std::size_t{0}, n_part),
+        [&counts, k](std::size_t const i, int &offset, bool const is_final) {
+          auto const n_bonds = counts(i, k);
+          if (is_final) {
+            counts(i, k) = offset;
+          }
+          offset += n_bonds;
+        },
+        n_rows[k]);
+  }
+  bs.pairs.resize(n_rows[0]);
+  bs.angles.resize(n_rows[1]);
+  bs.dihedrals.resize(n_rows[2]);
+
+  Kokkos::parallel_for(
+      "fill_local_bonds", Policy(std::size_t{0}, n_part),
+      [&](std::size_t const i) {
+        auto const &p = *particles[i];
+        if (p.is_ghost()) {
+          return;
+        }
+        std::array<int, 3> row{counts(i, 0), counts(i, 1), counts(i, 2)};
+        auto const fill = [&](auto &bonds, int r, BondRecord const &bond) {
+          auto const ids = bond.particle_ids();
+          for (std::size_t col = 0u; col < ids.size(); ++col) {
+            bonds.list(r, col) = index_of[ids[col]];
+          }
+          bonds.ids(r) = bond.bond_id();
+        };
+        for (auto const bond : bond_table.owned(p.id())) {
+          if (not has_partners_here(bond)) {
+            continue;
+          }
+          auto const k = bond.particle_ids().size() - 2u;
+          assert(k < 3u);
+          switch (k) {
+          case 0u:
+            fill(bs.pairs, row[k]++, bond);
+            break;
+          case 1u:
+            fill(bs.angles, row[k]++, bond);
+            break;
+          default:
+            fill(bs.dihedrals, row[k]++, bond);
+            break;
+          }
+        }
+      });
+  Kokkos::fence();
+
+  if (n_unresolved != 0) {
+    for (auto const &p : local_particles()) {
+      for (auto const bond : bond_table.owned(p.id())) {
+        if (not bond.partner_ids().empty() and not has_partners_here(bond)) {
+          bond_resolution_error(bond.partner_ids());
+        }
       }
-      if (not resolve_bond_partners(bond.partner_ids())) {
-        bond_resolution_error(bond.partner_ids());
-        continue;
-      }
-      auto const k = ids.size() - 2u;
-      for (auto const pid : ids) {
-        assert(pid >= 0 and
-               static_cast<std::size_t>(pid) < id_to_index.extent(0));
-        // Reading the raw data keeps the message formatting of the Kokkos
-        // bounds check out of the paths of the static analyzer, which
-        // reports a false positive there (see LocalBondList::add_new_bond).
-        auto const index = id_to_index.data()[pid];
-        assert(index != -1);
-        rows[k].push_back(index);
-      }
-      bond_ids[k].push_back(bond.bond_id());
     }
   }
-  m_bond_state->pairs.assign(rows[0], bond_ids[0]);
-  m_bond_state->angles.assign(rows[1], bond_ids[1]);
-  m_bond_state->dihedrals.assign(rows[2], bond_ids[2]);
 }
 
 void CellStructure::set_index_map() {
