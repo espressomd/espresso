@@ -125,6 +125,10 @@ void LocalBondState::clear() {
   angles.clear();
   dihedrals.clear();
   counts = CountsType();
+  cursors = CountsType();
+  row_owner = {};
+  row_kind = {};
+  entry_row = {};
 }
 
 void LocalBondState::reset() {

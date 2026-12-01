@@ -23,8 +23,10 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <array>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -112,9 +114,21 @@ struct LocalBondState {
 
   /**
    * @brief Scratch space to fill the lists in parallel: per particle, the
-   * number and then the first row of its bonds in each list.
+   * number and then the first entry of the bonds it owns in each list.
    */
   CountsType counts;
+  /** @brief Scratch space: per particle, the next free entry in each list. */
+  CountsType cursors;
+  /**
+   * @brief Scratch space: per row of the bond table, the index of the owner
+   * and the list of the bond (number of particles minus 2), or
+   * @ref not_evaluated if the bond is not evaluated on this rank.
+   */
+  std::vector<int> row_owner;
+  std::vector<std::uint8_t> row_kind;
+  static constexpr std::uint8_t not_evaluated = 255u;
+  /** @brief Scratch space: per list entry, the row of the bond table. */
+  std::array<std::vector<std::uint32_t>, 3> entry_row;
 
   bool empty() const {
     return pairs.count == 0 and angles.count == 0 and dihedrals.count == 0;
