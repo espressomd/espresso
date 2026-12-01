@@ -105,7 +105,8 @@ void AtomDecomposition::mark_cells() {
 }
 
 void AtomDecomposition::resort(bool global_flag,
-                               std::vector<ParticleChange> &diff) {
+                               std::vector<ParticleChange> &diff,
+                               ParticleMigration &migration) {
   for (auto &p : local().particles()) {
     m_box.fold_position(p.pos(), p.image_box());
 
@@ -126,22 +127,22 @@ void AtomDecomposition::resort(bool global_flag,
     auto const target_node = id_to_rank(it->id());
     if (target_node != m_comm.rank()) {
       diff.emplace_back(RemovedParticle{it->id()});
-      auto &message = send_buf.at(target_node);
-      if (m_migration) {
-        m_migration->pack(it->id(), message.data);
-      }
-      message.particles.emplace_back(std::move(*it));
+      send_buf.at(target_node).particles.emplace_back(std::move(*it));
       it = local().particles().erase(it);
     } else {
       ++it;
     }
   }
 
+  for (auto &message : send_buf) {
+    pack_migration(migration, message.particles, message.data);
+  }
+
   /* Exchange particles */
   std::vector<Message> recv_buf(m_comm.size());
   boost::mpi::all_to_all(m_comm, send_buf, recv_buf);
   for (auto const &message : recv_buf) {
-    unpack_migration(message.particles, message.data);
+    unpack_migration(migration, message.particles, message.data);
   }
 
   diff.emplace_back(ModifiedList{local().particles()});

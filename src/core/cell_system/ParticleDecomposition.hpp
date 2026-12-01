@@ -111,8 +111,11 @@ public:
    * @param[in] global_flag Expect particles to be displaced by more than a
    * local box size.
    * @param[out] diff Cells that have been touched.
+   * @param migration Data that follows the particles moving to another
+   * MPI rank, e.g. their bonds.
    */
-  virtual void resort(bool global_flag, std::vector<ParticleChange> &diff) = 0;
+  virtual void resort(bool global_flag, std::vector<ParticleChange> &diff,
+                      ParticleMigration &migration) = 0;
 
   /**
    * @brief Topology-agnostic halo-exchange plan.
@@ -171,40 +174,29 @@ public:
 
   virtual BoxGeometry const &box() const = 0;
 
-  /**
-   * @brief Set the data that follows the particles when they move to
-   * another MPI rank. Must be set identically on all ranks.
-   */
-  virtual void set_migration(ParticleMigration *migration) {
-    m_migration = migration;
-  }
-
   virtual ~ParticleDecomposition() = default;
 
 protected:
-  ParticleMigration *m_migration = nullptr;
-
   /** @brief Pack the migration data of the particles of a container. */
   template <class Particles>
-  void pack_migration(Particles const &particles, std::vector<int> &buffer) {
+  static void pack_migration(ParticleMigration &migration,
+                             Particles const &particles,
+                             std::vector<int> &buffer) {
     buffer.clear();
-    if (m_migration) {
-      for (auto const &p : particles) {
-        m_migration->pack(p.id(), buffer);
-      }
+    for (auto const &p : particles) {
+      migration.pack(p.id(), buffer);
     }
   }
 
   /** @brief Unpack the migration data of the particles of a container. */
   template <class Particles>
-  void unpack_migration(Particles const &particles,
-                        std::vector<int> const &buffer) {
-    if (m_migration) {
-      auto rest = std::span<const int>(buffer);
-      for (auto const &p : particles) {
-        rest = m_migration->unpack(p.id(), rest);
-      }
-      assert(rest.empty());
+  static void unpack_migration(ParticleMigration &migration,
+                               Particles const &particles,
+                               std::vector<int> const &buffer) {
+    auto rest = std::span<const int>(buffer);
+    for (auto const &p : particles) {
+      rest = migration.unpack(p.id(), rest);
     }
+    assert(rest.empty());
   }
 };

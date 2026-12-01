@@ -135,7 +135,8 @@ void RegularDecomposition::move_left_or_right(ParticleList &src,
 }
 
 void RegularDecomposition::exchange_neighbors(
-    ParticleList &pl, std::vector<ParticleChange> &modified_cells) {
+    ParticleList &pl, std::vector<ParticleChange> &modified_cells,
+    ParticleMigration &migration) {
   auto const node_neighbors = Utils::Mpi::cart_neighbors<3>(m_comm);
   // the migration data of the particles, e.g. their bonds, travels in the
   // same message as the particles
@@ -150,7 +151,7 @@ void RegularDecomposition::exchange_neighbors(
     }
     if (Utils::Mpi::cart_get<3>(m_comm).dims[dir] == 2) {
       move_left_or_right(pl, send_l.particles, send_l.particles, dir);
-      pack_migration(send_l.particles, send_l.data);
+      pack_migration(migration, send_l.particles, send_l.data);
 
       Utils::Mpi::sendrecv(m_comm, node_neighbors[2 * dir], 0, send_l,
                            node_neighbors[2 * dir], 0, recv_l);
@@ -165,8 +166,8 @@ void RegularDecomposition::exchange_neighbors(
       using Utils::Mpi::isendrecv;
 
       move_left_or_right(pl, send_l.particles, send_r.particles, dir);
-      pack_migration(send_l.particles, send_l.data);
-      pack_migration(send_r.particles, send_r.data);
+      pack_migration(migration, send_l.particles, send_l.data);
+      pack_migration(migration, send_r.particles, send_r.data);
 
       auto req_l = isendrecv(m_comm, node_neighbors[2 * dir], 0, send_l,
                              node_neighbors[2 * dir], 0, recv_l);
@@ -180,8 +181,8 @@ void RegularDecomposition::exchange_neighbors(
       send_r.particles.clear();
     }
 
-    unpack_migration(recv_l.particles, recv_l.data);
-    unpack_migration(recv_r.particles, recv_r.data);
+    unpack_migration(migration, recv_l.particles, recv_l.data);
+    unpack_migration(migration, recv_r.particles, recv_r.data);
     move_if_local(recv_l.particles, pl, modified_cells);
     move_if_local(recv_r.particles, pl, modified_cells);
   }
@@ -197,7 +198,8 @@ static void fold_and_reset(Particle &p, BoxGeometry const &box_geo) {
 }
 
 void RegularDecomposition::resort(bool global,
-                                  std::vector<ParticleChange> &diff) {
+                                  std::vector<ParticleChange> &diff,
+                                  ParticleMigration &migration) {
   ParticleList displaced_parts;
 
   auto const cells_span = local_cells();
@@ -329,7 +331,7 @@ void RegularDecomposition::resort(bool global,
      * no action should be taken. */
     int rounds_left = grid[0] + grid[1] + grid[2] - 3;
     for (; rounds_left > 0; rounds_left--) {
-      exchange_neighbors(displaced_parts, diff);
+      exchange_neighbors(displaced_parts, diff, migration);
 
       auto left_over = boost::mpi::all_reduce(m_comm, displaced_parts.size(),
                                               std::plus<std::size_t>());
@@ -339,7 +341,7 @@ void RegularDecomposition::resort(bool global,
       }
     }
   } else {
-    exchange_neighbors(displaced_parts, diff);
+    exchange_neighbors(displaced_parts, diff, migration);
   }
 
   if (not displaced_parts.empty()) {

@@ -115,7 +115,8 @@ public:
     return position_to_cell(p.pos());
   }
 
-  void resort(bool global, std::vector<ParticleChange> &diff) override;
+  void resort(bool global, std::vector<ParticleChange> &diff,
+              ParticleMigration &migration) override;
   Utils::Vector3d max_cutoff() const override;
   Utils::Vector3d max_range() const override;
 
@@ -185,9 +186,11 @@ private:
    *
    * @param[in] pl Particle on the move
    * @param[out] modified_cells Cells that got touched.
+   * @param migration Data that follows the particles to the neighbors.
    */
   void exchange_neighbors(ParticleList &pl,
-                          std::vector<ParticleChange> &modified_cells);
+                          std::vector<ParticleChange> &modified_cells,
+                          ParticleMigration &migration);
 
   /**
    *  @brief Calculate cell grid dimensions, cell sizes and number of cells.

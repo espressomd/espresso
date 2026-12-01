@@ -67,6 +67,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -447,9 +448,7 @@ void CellStructure::set_index_map() {
 }
 
 CellStructure::CellStructure(BoxGeometry const &box)
-    : m_decomposition{std::make_unique<AtomDecomposition>(box)} {
-  m_decomposition->set_migration(&m_bond_migration);
-}
+    : m_decomposition{std::make_unique<AtomDecomposition>(box)} {}
 
 void CellStructure::check_particle_index() const {
   auto const max_id = get_max_local_particle_id();
@@ -742,7 +741,18 @@ void CellStructure::resort_particles(bool global_flag) {
 
   std::vector<ParticleChange> diff;
 
-  m_decomposition->resort(global_flag, diff);
+  // the bonds of the particles moving to another rank travel with them
+  struct BondMigration final : public ParticleMigration {
+    BondTable &bond_table;
+    explicit BondMigration(BondTable &table) : bond_table{table} {}
+    void pack(int pid, std::vector<int> &buffer) override {
+      bond_table.extract(pid, buffer);
+    }
+    std::span<const int> unpack(int pid, std::span<const int> buffer) override {
+      return bond_table.insert(pid, buffer);
+    }
+  } bond_migration{m_bond_table};
+  m_decomposition->resort(global_flag, diff, bond_migration);
 
   for (auto d : diff) {
     std::visit(UpdateParticleIndexVisitor{this}, d);

@@ -232,17 +232,6 @@ private:
   std::unique_ptr<LocalBondState> m_bond_state;
   /** @brief Bonds of the particles residing on this rank. */
   BondTable m_bond_table;
-  /** @brief Ships the bonds of particles moving to another rank. */
-  struct BondMigration final : public ParticleMigration {
-    BondTable &store;
-    explicit BondMigration(BondTable &store) : store{store} {}
-    void pack(int pid, std::vector<int> &buffer) override {
-      store.extract(pid, buffer);
-    }
-    std::span<const int> unpack(int pid, std::span<const int> buffer) override {
-      return store.insert(pid, buffer);
-    }
-  } m_bond_migration{m_bond_table};
   std::unique_ptr<ListType> m_verlet_list_cabana;
   /**
    * @brief Persistent per-neighbor buffer pool for ghost exchanges.
@@ -283,9 +272,6 @@ private:
 
 public:
   CellStructure(BoxGeometry const &box);
-  // the bond migration refers to the bond table of this object
-  CellStructure(CellStructure const &) = delete;
-  CellStructure &operator=(CellStructure const &) = delete;
   virtual ~CellStructure();
 
   bool use_verlet_list = true;
@@ -877,7 +863,6 @@ private:
            "set_particle_decomposition: ghost force reduction is still in "
            "flight — call ghosts_reduce_forces_finish() first");
     clear_particle_index();
-    decomposition->set_migration(&m_bond_migration);
 
     /* Swap in new cell system */
     std::swap(m_decomposition, decomposition);
