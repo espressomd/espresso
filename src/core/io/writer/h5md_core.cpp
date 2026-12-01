@@ -673,10 +673,13 @@ void File::write_connectivity(const ParticleRange &particles,
   }
   MultiArray3i bond(boost::extents[0][0][0]);
   if (not pairs.empty()) {
-    bond.resize(boost::extents[1][pairs.size()][2]);
-    for (std::size_t i = 0u; i < pairs.size(); ++i) {
-      bond[0][i][0] = pairs[i][0];
-      bond[0][i][1] = pairs[i][1];
+    using index = MultiArray3i::index;
+    auto const n_pairs = static_cast<index>(pairs.size());
+    bond.resize(boost::extents[1][n_pairs][2]);
+    for (index i = 0; i < n_pairs; ++i) {
+      auto const &pair = pairs[static_cast<std::size_t>(i)];
+      bond[0][i][0] = pair[0];
+      bond[0][i][1] = pair[1];
     }
   }
 
