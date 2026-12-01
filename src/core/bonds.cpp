@@ -109,6 +109,14 @@ void remove_bond(System::System &system, int bond_id,
   system.cell_structure->bond_table().remove(bond_id, particle_ids);
 }
 
+void remove_owned_bonds(System::System &system, std::span<const int> pids) {
+  auto &bond_table = system.cell_structure->bond_table();
+  for (auto const pid : pids) {
+    bond_table.remove_bonds_of_if(
+        pid, [pid](BondRecord const &bond) { return bond.owner_id() == pid; });
+  }
+}
+
 void check_particles_exist(System::System const &system,
                            std::span<const int> particle_ids) {
   // a particle exists if it resides on one of the ranks

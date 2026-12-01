@@ -223,13 +223,7 @@ void ParticleHandle::set_exclusions(Variant const &value) {
  * the ranks of the partners. Collective.
  */
 void ParticleHandle::delete_owned_bonds() const {
-  auto const pids = std::array<int, 1>{{m_pid}};
-  auto const owned_bonds = ::gather_bonds_of_particles(
-      *get_system(), pids,
-      [](BondRecord const &bond, int pid) { return bond.owner_id() == pid; });
-  for (auto const &[bond_id, ids] : owned_bonds) {
-    ::remove_bond(*get_system(), bond_id, ids);
-  }
+  ::remove_owned_bonds(*get_system(), std::array<int, 1>{{m_pid}});
   get_system()->on_particle_change();
 }
 

@@ -208,6 +208,19 @@ void check_bond_can_be_removed(System::System const &system, int bond_id,
                                std::span<const int> particle_ids);
 
 /**
+ * @brief Remove the bonds owned by particles, i.e. whose first particle is
+ * one of @p pids.
+ *
+ * Must be called on all MPI ranks with the same arguments. Every rank
+ * stores a bond under all its participants, so it removes its copies of
+ * these bonds without communication.
+ *
+ * The caller is responsible for calling
+ * @ref System::System::on_particle_change().
+ */
+void remove_owned_bonds(System::System &system, std::span<const int> pids);
+
+/**
  * @brief Remove a bond between particles.
  *
  * Must be called on all MPI ranks with the same arguments. Every rank

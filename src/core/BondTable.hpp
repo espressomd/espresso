@@ -415,21 +415,40 @@ public:
   }
 
   /**
+   * @brief Remove the bonds a particle participates in, whether it resides
+   * on this rank or not, that are accepted by a predicate. Calling this on
+   * all ranks removes the bonds everywhere, without communication.
+   * @param pid   Particle.
+   * @param pred  Callable <tt>bool(BondRecord const &)</tt>.
+   * @return number of removed bonds.
+   */
+  template <typename Pred>
+  std::size_t remove_bonds_of_if(int pid, Pred &&pred) {
+    std::vector<std::uint32_t> selected;
+    // a row is listed under a participant in one of the indices only
+    for (auto const *index : {&m_rows_of, &m_remote_rows_of}) {
+      if (auto const it = index->find(pid); it != index->end()) {
+        for (auto const row : it->second) {
+          if (pred(m_rows[row].record())) {
+            selected.push_back(row);
+          }
+        }
+      }
+    }
+    for (auto const row : selected) {
+      free_row(row);
+    }
+    return selected.size();
+  }
+
+  /**
    * @brief Remove every bond a particle participates in, whether it resides
    * on this rank or not. Calling this on all ranks removes the bonds of the
    * particle everywhere, without communication.
    * @return number of removed bonds.
    */
   std::size_t remove_bonds_of(int pid) {
-    std::vector<std::uint32_t> rows = rows_of(pid);
-    if (auto const it = m_remote_rows_of.find(pid);
-        it != m_remote_rows_of.end()) {
-      rows.insert(rows.end(), it->second.begin(), it->second.end());
-    }
-    for (auto const row : rows) {
-      free_row(row);
-    }
-    return rows.size();
+    return remove_bonds_of_if(pid, [](BondRecord const &) { return true; });
   }
 
   /** @brief Forget a particle that no longer resides on this rank. The

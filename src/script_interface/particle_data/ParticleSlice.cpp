@@ -35,11 +35,14 @@
 #include <utils/mpi/gather_buffer.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -78,15 +81,8 @@ static void set_particles_bonds(
   // Remove the bonds owned by every particle of the slice before adding
   // any new bond, so that a new bond between two particles of the slice is
   // not removed again when its partner is processed. Bonds owned by
-  // particles outside the slice are left untouched. The ranks of the
-  // particles share their owned bonds with all ranks, so that
-  // ::remove_bond() also removes them on the ranks of the partners.
-  auto const owned_bonds = ::gather_bonds_of_particles(
-      system, pids,
-      [](BondRecord const &bond, int pid) { return bond.owner_id() == pid; });
-  for (auto const &[bond_id, ids] : owned_bonds) {
-    ::remove_bond(system, bond_id, ids);
-  }
+  // particles outside the slice are left untouched.
+  ::remove_owned_bonds(system, pids);
   for (std::size_t i = 0; i < pids.size(); ++i) {
     for (std::size_t j = 0; j < all_bonds_ids[i].size(); ++j) {
       std::vector<int> particle_ids = {pids[i]};
@@ -198,6 +194,54 @@ void ParticleSlice::do_construct(VariantMap const &params) {
   }
 }
 
+Variant ParticleSlice::get_particles_bonds() const {
+  // Every rank encodes the bonds owned by the particles of the selection
+  // that reside on it, as [pid, n_bonds, bonds...], and the head node
+  // gathers them in one go.
+  auto const &cell_structure = *get_cell_structure();
+  auto const &bond_table = cell_structure.bond_table();
+  std::vector<int> encoded;
+  for (auto const pid : m_id_selection) {
+    auto const *p = cell_structure.get_local_particle(pid);
+    if (p == nullptr or p->is_ghost()) {
+      continue;
+    }
+    encoded.push_back(pid);
+    auto const n_bonds_pos = encoded.size();
+    encoded.push_back(0);
+    for (auto const bond : bond_table.owned(pid)) {
+      BondEncoding::append(encoded, bond);
+      ++encoded[n_bonds_pos];
+    }
+  }
+  Utils::Mpi::gather_buffer(encoded, context()->get_comm());
+  if (not context()->is_head_node()) {
+    return {};
+  }
+  // per particle, one entry per bond: the bond id, then the partners
+  std::unordered_map<int, std::vector<Variant>> bonds_of;
+  for (auto rest = std::span<const int>(encoded); not rest.empty();) {
+    auto const pid = rest[0];
+    auto const n_bonds = rest[1];
+    rest = rest.subspan(2u);
+    auto &bonds = bonds_of[pid];
+    bonds.clear(); // a particle selected twice is encoded twice
+    for (int i = 0; i < n_bonds; ++i) {
+      auto const [bond, next] = BondEncoding::read(rest);
+      std::vector<Variant> bond_flat{bond.bond_id()};
+      std::ranges::copy(bond.partner_ids(), std::back_inserter(bond_flat));
+      bonds.emplace_back(std::move(bond_flat));
+      rest = next;
+    }
+  }
+  std::vector<Variant> result;
+  result.reserve(m_id_selection.size());
+  for (auto const pid : m_id_selection) {
+    result.emplace_back(bonds_of[pid]);
+  }
+  return result;
+}
+
 Variant ParticleSlice::do_call_method(std::string const &name,
                                       VariantMap const &params) {
   if (name == "set_param_parallel") {
@@ -306,6 +350,10 @@ Variant ParticleSlice::do_call_method(std::string const &name,
           m_id_selection, getter, context(), *get_cell_structure());
     }
 
+    if (param_name == "bonds") {
+      return get_particles_bonds();
+    }
+
     // handle all other particle properties using expensive MPI reductions
     if (!context()->is_head_node()) {
       return {};
@@ -331,6 +379,11 @@ Variant ParticleSlice::do_call_method(std::string const &name,
     auto p_ids = get_value<std::vector<int>>(params, "chunk");
     prefetch_particle_data(p_ids);
     return {};
+  }
+  if (name == "get_bond_by_id") {
+    auto const bonded_ias = m_bonded_ias.lock();
+    assert(bonded_ias != nullptr);
+    return bonded_ias->call_method("get_bond", params);
   }
   if (name == "get_particle") {
     VariantMap const obj_params{{"id", get_value<int>(params, "p_id")},
