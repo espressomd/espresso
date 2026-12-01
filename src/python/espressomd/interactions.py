@@ -1560,6 +1560,29 @@ class BondedInteractions(ScriptObjectMap):
                 yield self[bond_id]
 
 
+def _add_bonds(bond, ids, batch_size=1 << 16):
+    """
+    Create many bonds of a registered bonded interaction at once.
+
+    Parameters
+    ----------
+    bond : :class:`BondedInteraction`
+        Bonded interaction, already added to ``system.bonded_inter``.
+    ids : (N, M) array_like of :obj:`int`
+        Particle ids, one row of ``M`` particles per bond, owner first.
+    batch_size : :obj:`int`
+        Maximal number of bonds sent to the MPI ranks in one call.
+
+    """
+    ids = np.asarray(ids, dtype=int)
+    n_particles = ids.shape[1]
+    for start in range(0, ids.shape[0], batch_size):
+        batch = ids[start:start + batch_size]
+        bond.call_method(
+            "add_bonds", bond_id=bond._bond_id,
+            part_ids=batch.ravel().tolist(), n_particles=n_particles)
+
+
 class BondCollection:
     """
     Bond-type-centric view of the particles bonded via a specific
@@ -1633,13 +1656,8 @@ class BondCollection:
 
         """
         if self._is_batch(particles):
-            ids = self._resolve_batch(particles)
-            n_particles = ids.shape[1]
-            for start in range(0, ids.shape[0], self._batch_size):
-                batch = ids[start:start + self._batch_size]
-                self.bond.call_method(
-                    "add_bonds", bond_id=self.bond._bond_id,
-                    part_ids=batch.ravel().tolist(), n_particles=n_particles)
+            _add_bonds(self.bond, self._resolve_batch(particles),
+                       self._batch_size)
             return
         self.bond.call_method(
             "add_bond", bond_id=self.bond._bond_id,

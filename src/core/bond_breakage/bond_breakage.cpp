@@ -36,7 +36,9 @@
 #include <boost/serialization/access.hpp>
 #include <boost/serialization/vector.hpp>
 
+#include <algorithm>
 #include <cassert>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -185,21 +187,32 @@ void BondBreakage::process_queue_impl(System::System &system) {
     return;
   }
 
-  // Construct delete actions from breakage queue
-  ActionSet local_actions = {};
+  // Construct delete actions from breakage queue. The actions of
+  // DELETE_BOND only depend on the queue entry, so every rank constructs
+  // them identically. Other actions can only be constructed on the ranks
+  // where the involved particles are known, but the bonds must be removed
+  // on every rank where a participant resides: these actions are shared
+  // with all ranks. The queue is the same on all ranks, so all ranks agree
+  // on whether actions have to be shared.
+  std::vector<Action> actions;
+  std::vector<Action> local_actions;
+  auto has_local_actions = false;
   for (auto const &e : global_queue) {
     // Retrieve relevant breakage spec
     assert(breakage_specs.contains(e.bond_type));
-    auto const &spec = breakage_specs.at(e.bond_type);
-    local_actions.merge(actions_for_breakage(cell_structure, e, *spec));
+    auto const &spec = *breakage_specs.at(e.bond_type);
+    auto const is_global = spec.action_type == ActionType::DELETE_BOND;
+    has_local_actions |= not is_global;
+    auto &target = is_global ? actions : local_actions;
+    std::ranges::copy(actions_for_breakage(cell_structure, e, spec),
+                      std::back_inserter(target));
+  }
+  if (has_local_actions) {
+    std::ranges::copy(gather_on_all_ranks(std::move(local_actions)),
+                      std::back_inserter(actions));
   }
 
-  // Some actions can only be constructed on the ranks where the involved
-  // particles are known, but the bonds must be removed on every rank where
-  // a participant resides: execute the actions found on any rank, on every
-  // rank and in the same order.
-  auto const actions = gather_on_all_ranks(
-      std::vector<Action>(local_actions.begin(), local_actions.end()));
+  // execute every action once, on every rank and in the same order
   ActionSet executed = {};
   for (auto const &action : actions) {
     if (executed.insert(action).second) {

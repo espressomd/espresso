@@ -305,16 +305,20 @@ class DrudeHelpers:
 
         """
 
+        # collect the bonds by bonded interaction, to add them in one go
+        bonds = {}
+        cores = [(core_part.id, core_part.type) for core_part in core_parts]
         for drude_part in drude_parts:
             drude_id = drude_part.id
-            for core_part in core_parts:
-                core_id = core_part.id
+            drude_type = drude_part.type
+            for core_id, core_type in cores:
                 if self.core_id_from_drude_id[drude_id] != core_id:
-                    pd = drude_part
-                    pc = core_part
-                    bond = self.drude_dict[pd.type][
-                        "subtr_sr_bonds_intramol"][pc.type]
-                    pd._add_bond((bond, core_id))
+                    bond = self.drude_dict[drude_type][
+                        "subtr_sr_bonds_intramol"][core_type]
+                    bonds.setdefault(id(bond), (bond, []))[1].append(
+                        (drude_id, core_id))
                     if verbose:
                         print(
                             f"Added subtr_sr bond {bond} between ids {drude_id} and {core_id}")
+        for bond, ids in bonds.values():
+            interactions._add_bonds(bond, ids)

@@ -189,7 +189,8 @@ def setup_diamond_polymer(system=None, bond=None, MPC=0,
         node_ids.append(current_id)
         current_id += 1
 
-    # place monomers inbetween
+    # place monomers inbetween; the bonds are added in one go at the end
+    bonds = []
     if MPC > 0:
         for start_node, end_node in connected_nodes:
             node_connection_vec = (
@@ -216,12 +217,11 @@ def setup_diamond_polymer(system=None, bond=None, MPC=0,
                 # add bonds along the chain
                 if not no_bonds:
                     if j == 1:
-                        system.bonds[bond].add(
-                            (node_ids[start_node], current_id))
+                        bonds.append((node_ids[start_node], current_id))
                     else:
-                        system.bonds[bond].add(
-                            (current_id, current_id - 1))
+                        bonds.append((current_id, current_id - 1))
                     if j == MPC:
-                        system.bonds[bond].add(
-                            (node_ids[end_node], current_id))
+                        bonds.append((node_ids[end_node], current_id))
                 current_id += 1
+    if bonds:
+        system.bonds[bond].add(bonds)

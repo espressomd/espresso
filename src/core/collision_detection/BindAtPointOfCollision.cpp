@@ -43,6 +43,7 @@
 #include <boost/mpi/collectives.hpp>
 #include <boost/mpi/operations.hpp>
 
+#include <array>
 #include <cassert>
 #include <stdexcept>
 #include <utility>
@@ -100,10 +101,25 @@ void BindAtPointOfCollision::handle_collisions(
 
   int current_vs_pid = global_max_seen_particle + 1;
 
-  // Bonds to create. Every bond is recorded on exactly one rank, the one
-  // where the first particle of the colliding pair resides, and is
-  // synchronized across ranks after the loop.
-  std::vector<BondTuple> new_bonds;
+  // Bond the virtual sites of a collision, i.e. the last two particles
+  // created. Every rank walks the same global queue and counts the virtual
+  // sites the same way, so all ranks create the same bonds, and every rank
+  // keeps the bonds that involve its particles: no synchronization needed.
+  auto const n_partners = number_of_partners(*system.bonded_ias->at(bond_vs));
+  auto const bind_virtual_sites = [&](int pid1, int pid2) {
+    auto const vs1 = current_vs_pid - 2;
+    auto const vs2 = current_vs_pid - 1;
+    if (n_partners == 1) {
+      // Bond between the virtual particles
+      ::add_bond(system, bond_vs, std::array<int, 2>{{vs2, vs1}});
+    }
+    if (n_partners == 2) {
+      // An angle bond on each virtual site, connecting it to both base
+      // particles
+      ::add_bond(system, bond_vs, std::array<int, 3>{{vs2, pid1, pid2}});
+      ::add_bond(system, bond_vs, std::array<int, 3>{{vs1, pid1, pid2}});
+    }
+  };
 
   // Iterate over global collision queue
   for (auto const &[pid1, pid2] : global_collision_queue) {
@@ -122,6 +138,7 @@ void BindAtPointOfCollision::handle_collisions(
     if (((!p1 or p1->is_ghost()) and (!p2 or p2->is_ghost())) or !p1 or !p2) {
       // Increase local counters
       current_vs_pid += 2;
+      bind_virtual_sites(pid1, pid2);
       continue;
     }
     // We consider the pair because one particle is local to the node and
@@ -162,28 +179,8 @@ void BindAtPointOfCollision::handle_collisions(
     // Increment counter
     current_vs_pid++;
 
-    // Record the bonds to create
-    if (p1->is_ghost()) {
-      continue;
-    }
-    auto const n_partners = number_of_partners(*system.bonded_ias->at(bond_vs));
-    if (n_partners == 1) {
-      // Bond between the virtual particles
-      new_bonds.push_back({bond_vs, {current_vs_pid - 1, current_vs_pid - 2}});
-    }
-    if (n_partners == 2) {
-      // An angle bond on each virtual site, connecting it to both base
-      // particles
-      new_bonds.push_back({bond_vs, {current_vs_pid - 1, pid1, pid2}});
-      new_bonds.push_back({bond_vs, {current_vs_pid - 2, pid1, pid2}});
-    }
+    bind_virtual_sites(pid1, pid2);
   } // Loop over all collisions in the queue
-
-  // The global queue is the same on all ranks, so they agree on whether to
-  // take part in this collective call.
-  if (not global_collision_queue.empty()) {
-    add_bonds_on_all_ranks(system, new_bonds);
-  }
 
 #ifdef ESPRESSO_ADDITIONAL_CHECKS
   assert(Utils::Mpi::all_compare(::comm_cart, current_vs_pid) &&

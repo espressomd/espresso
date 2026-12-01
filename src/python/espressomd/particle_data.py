@@ -22,7 +22,7 @@ import collections
 import itertools
 import functools
 import warnings
-from .interactions import BondedInteraction
+from .interactions import BondedInteraction, _add_bonds
 from .utils import nesting_level, array_locked, is_valid_type
 from .utils import check_type_or_throw_except
 from .code_features import assert_features, has_features
@@ -777,18 +777,17 @@ class ParticleHandle(ScriptInterfaceHelper):
         return _normalize_bond(bond, _BondLookup(self.call_method))
 
     def _add_bond(self, bond):
+        # the core checks that the bond doesn't exist yet
         _bond = self.normalize_and_check_bond_or_throw_exception(bond)
-        if _bond in self.bonds:
-            raise RuntimeError(
-                f"Bond {_bond} already exists on particle {self.id}")
-        self.add_verified_bond(_bond)
+        self._bond_sanity_checks(_bond)
+        _bond[0].call_method("add_bond", bond_id=_bond[0]._bond_id,
+                             part_id=[self.id, *_bond[1:]])
 
     def _delete_bond(self, bond):
+        # the core checks that the bond exists
         _bond = self.normalize_and_check_bond_or_throw_exception(bond)
-        if _bond not in self.bonds:
-            raise RuntimeError(
-                f"Bond {_bond} doesn't exist on particle {self.id}")
-        self.delete_verified_bond(_bond)
+        _bond[0].call_method("remove_bond", bond_id=_bond[0]._bond_id,
+                             part_id=[self.id, *_bond[1:]])
 
     def add_bond(self, bond):
         """
@@ -1056,8 +1055,11 @@ class ParticleSlice(ScriptInterfaceHelper):
             "ParticleSlice.add_bond() is deprecated and will be removed in "
             "ESPResSo 5.1; use system.bonds[bond].add((p1, p2, ...)) for "
             "each particle instead", FutureWarning, stacklevel=2)
+        bond = _normalize_bond(_bond, _BondLookup(self.call_method))
         for p_id in self.id_selection:
-            self._get_particle(p_id)._add_bond(_bond)
+            _check_bond_partners(p_id, bond[1:])
+        # the core checks that none of the bonds exists yet
+        _add_bonds(bond[0], [[p_id, *bond[1:]] for p_id in self.id_selection])
 
     def delete_bond(self, _bond):
         """
@@ -1073,12 +1075,17 @@ class ParticleSlice(ScriptInterfaceHelper):
             "ParticleSlice.delete_bond() is deprecated and will be removed "
             "in ESPResSo 5.1; use system.bonds[bond].remove((p1, p2, ...)) "
             "for each particle instead", FutureWarning, stacklevel=2)
+        bond = _normalize_bond(_bond, _BondLookup(self.call_method))
+        # the core checks that every bond exists
         for p_id in self.id_selection:
-            self._get_particle(p_id)._delete_bond(_bond)
+            bond[0].call_method("remove_bond", bond_id=bond[0]._bond_id,
+                                part_id=[p_id, *bond[1:]])
 
     def delete_all_bonds(self):
-        for p_id in self.id_selection:
-            self._get_particle(p_id).delete_all_bonds()
+        n_part = len(self.id_selection)
+        self.call_method("set_param_parallel", name="bonds",
+                         all_bonds_ids=[[]] * n_part,
+                         all_bonds_partner_ids=[[]] * n_part)
 
     def remove(self):
         """

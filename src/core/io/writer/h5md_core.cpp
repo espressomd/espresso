@@ -54,6 +54,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -660,18 +661,22 @@ void File::write(const ParticleRange &particles, double time, int step,
 
 void File::write_connectivity(const ParticleRange &particles,
                               BondTable const &bond_table) {
-  MultiArray3i bond(boost::extents[0][0][0]);
+  // Owned bonds only, so that every pair-bond edge is written once.
+  std::vector<std::array<int, 2>> pairs;
   for (auto const &p : particles) {
-    auto nbonds_local = static_cast<decltype(bond)::index>(bond.shape()[1]);
-    // Owned bonds only, so that every pair-bond edge is written once.
     for (auto const b : bond_table.owned(p.id())) {
       auto const partner_ids = b.partner_ids();
       if (partner_ids.size() == 1u) {
-        bond.resize(boost::extents[1][nbonds_local + 1][2]);
-        bond[0][nbonds_local][0] = p.id();
-        bond[0][nbonds_local][1] = partner_ids[0];
-        nbonds_local++;
+        pairs.push_back({p.id(), partner_ids[0]});
       }
+    }
+  }
+  MultiArray3i bond(boost::extents[0][0][0]);
+  if (not pairs.empty()) {
+    bond.resize(boost::extents[1][pairs.size()][2]);
+    for (std::size_t i = 0u; i < pairs.size(); ++i) {
+      bond[0][i][0] = pairs[i][0];
+      bond[0][i][1] = pairs[i][1];
     }
   }
 
