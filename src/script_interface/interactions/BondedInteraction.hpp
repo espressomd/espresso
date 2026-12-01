@@ -99,6 +99,20 @@ private:
 
   virtual void construct_bond(VariantMap const &params) = 0;
 
+  /**
+   * @brief Check that a bond id refers to this bonded interaction, so that
+   * the methods of this object cannot create bonds of another interaction.
+   * An id that refers to no interaction is reported by the core checks.
+   */
+  void check_bond_id(::System::System const &system, int bond_id) const {
+    auto const &bonded_ias = *system.bonded_ias;
+    if (bonded_ias.contains(bond_id) and
+        bonded_ias.at(bond_id) != m_bonded_ia) {
+      throw std::invalid_argument("Bond id " + std::to_string(bond_id) +
+                                  " refers to another bonded interaction");
+    }
+  }
+
 public:
   bool operator==(BondedInteraction const &other) const {
     return m_bonded_ia == other.m_bonded_ia;
@@ -121,8 +135,10 @@ public:
       auto const bond_id = get_value<int>(params, "bond_id");
       auto const particle_ids = get_value<std::vector<int>>(params, "part_id");
       auto &system = ::System::get_system();
-      context()->parallel_try_catch(
-          [&]() { ::check_bond_can_be_added(system, bond_id, particle_ids); });
+      context()->parallel_try_catch([&]() {
+        check_bond_id(system, bond_id);
+        ::check_bond_can_be_added(system, bond_id, particle_ids);
+      });
       ::add_bond(system, bond_id, particle_ids);
       system.on_particle_change();
       return {};
@@ -135,6 +151,7 @@ public:
       auto const n_particles = get_value<int>(params, "n_particles");
       auto &system = ::System::get_system();
       context()->parallel_try_catch([&]() {
+        check_bond_id(system, bond_id);
         if (n_particles <= 0) {
           throw std::invalid_argument("'n_particles' must be positive");
         }
@@ -151,6 +168,7 @@ public:
       auto const particle_ids = get_value<std::vector<int>>(params, "part_id");
       auto &system = ::System::get_system();
       context()->parallel_try_catch([&]() {
+        check_bond_id(system, bond_id);
         ::check_bond_can_be_removed(system, bond_id, particle_ids);
       });
       ::remove_bond(system, bond_id, particle_ids);

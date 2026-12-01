@@ -293,6 +293,16 @@ BOOST_AUTO_TEST_CASE(malformed_input) {
   /* a valid buffer is accepted */
   table.insert(1, std::vector<int>{1, 0, 2, 1, 2});
   BOOST_CHECK_EQUAL(table.size(), 1u);
+  /* a malformed buffer leaves the table unchanged, even if it starts with
+   * valid bonds */
+  auto const check_unchanged = [](std::vector<int> const &buffer) {
+    BondTable other;
+    BOOST_CHECK_THROW(other.insert(1, buffer), std::invalid_argument);
+    BOOST_CHECK(other.empty());
+  };
+  check_unchanged({1, 0, 2, 2, 3});             // particle not a participant
+  check_unchanged({2, 0, 2, 1, 2, 0, 2, 1});    // second bond truncated
+  check_unchanged({2, 0, 2, 1, 2, 0, 2, 2, 3}); // second bond not of pid
 }
 
 BOOST_AUTO_TEST_CASE(inconsistent_state) {

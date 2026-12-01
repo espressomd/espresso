@@ -65,6 +65,16 @@ void BondBreakage::queue_breakage(int particle_id,
   }
 }
 
+#ifdef ESPRESSO_VIRTUAL_SITES_RELATIVE
+/** @brief Remove all pair bonds between two particles. The action does not
+ *  depend on the order of the particles, so it is stored in a fixed order:
+ *  the same action built from two queue entries is then executed once. */
+static DeleteAllBonds delete_all_bonds(int particle_id_1, int particle_id_2) {
+  return {std::min(particle_id_1, particle_id_2),
+          std::max(particle_id_1, particle_id_2)};
+}
+#endif // ESPRESSO_VIRTUAL_SITES_RELATIVE
+
 /** @brief Constructs the actions to take for a breakage queue entry */
 static ActionSet actions_for_breakage(CellStructure const &cell_structure,
                                       QueueEntry const &e,
@@ -95,8 +105,8 @@ static ActionSet actions_for_breakage(CellStructure const &cell_structure,
             // Bond between virtual sites
             DeleteBond{e.particle_id, *(e.bond_partners[0]), e.bond_type},
             // Bond between base particles, of unspecified bond type.
-            DeleteAllBonds{p1->vs_relative().to_particle_id,
-                           p2->vs_relative().to_particle_id},
+            delete_all_bonds(p1->vs_relative().to_particle_id,
+                             p2->vs_relative().to_particle_id),
         };
       }
     } else {
@@ -118,7 +128,7 @@ static ActionSet actions_for_breakage(CellStructure const &cell_structure,
             // Angle bond on the virtual site
             DeleteAngleBond{e.particle_id, {p1->id(), p2->id()}, e.bond_type},
             // Bond between base particles, of unspecified bond type.
-            DeleteAllBonds{p1->id(), p2->id()}};
+            delete_all_bonds(p1->id(), p2->id())};
       }
     }
   }

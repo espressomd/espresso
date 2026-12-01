@@ -71,6 +71,9 @@ struct DeleteAngleBond {
   }
 };
 
+/** @brief Remove all pair bonds between two particles, whichever of them
+ *  owns them. The particle ids are stored in ascending order, so that equal
+ *  actions compare equal. */
 struct DeleteAllBonds {
   int particle_id_1;
   int particle_id_2;

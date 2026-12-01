@@ -38,6 +38,28 @@ class BondedInteractions(ut.TestCase):
         self.system.part.clear()
         self.system.bonded_inter.clear()
 
+    def test_bond_id_of_other_interaction(self):
+        system = self.system
+        harmonic = espressomd.interactions.HarmonicBond(k=1., r_0=1.)
+        fene = espressomd.interactions.FeneBond(k=1., d_r_max=2.)
+        system.bonded_inter.add(harmonic)
+        system.bonded_inter.add(fene)
+        # the methods of a bond object only create bonds of that object
+        err_msg = f"Bond id {fene._bond_id} refers to another bonded interaction"
+        with self.assertRaisesRegex(ValueError, err_msg):
+            harmonic.call_method("add_bond", bond_id=fene._bond_id,
+                                 part_id=[0, 1])
+        with self.assertRaisesRegex(ValueError, err_msg):
+            harmonic.call_method("add_bonds", bond_id=fene._bond_id,
+                                 part_ids=[0, 1, 1, 2], n_particles=2)
+        system.bonds[fene].add((0, 1))
+        with self.assertRaisesRegex(ValueError, err_msg):
+            harmonic.call_method("remove_bond", bond_id=fene._bond_id,
+                                 part_id=[0, 1])
+        self.assertEqual(system.part.by_id(0).bonds, ((fene, 1),))
+        self.assertEqual(system.part.by_id(1).bonds, ())
+        system.bonds[fene].remove((0, 1))
+
     def test_delete_bonded_interaction_in_use(self):
         system = self.system
         harm_used = espressomd.interactions.HarmonicBond(k=1., r_0=1.)

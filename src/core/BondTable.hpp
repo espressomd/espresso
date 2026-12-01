@@ -485,23 +485,41 @@ public:
    * @brief Store the bonds of a particle that arrived on this rank, read
    * from a buffer filled by @ref extract(). Bonds already stored, because
    * a partner resides on this rank, are shared.
+   *
+   * The whole buffer is validated before anything is stored: a malformed
+   * buffer leaves the table unchanged.
+   *
    * @return the remainder of the buffer.
-   * @throw std::invalid_argument if the buffer is malformed.
+   * @throw std::invalid_argument if the buffer is malformed, e.g. holds a
+   *        bond @p pid doesn't participate in.
    */
   std::span<const int> insert(int pid, std::span<const int> buffer) {
     if (buffer.empty() or buffer[0] < 0) {
       throw std::invalid_argument("Malformed bond data");
     }
     auto const n_bonds = buffer[0];
-    buffer = buffer.subspan(1u);
+    auto const bonds = buffer.subspan(1u);
+    // validate all bonds first; a bond the particle doesn't participate in
+    // would never be freed
+    auto rest = bonds;
     for (int i = 0; i < n_bonds; ++i) {
-      auto const [bond, rest] = BondEncoding::read(buffer);
-      buffer = rest;
+      auto const [bond, next] = BondEncoding::read(rest);
+      if (not bond.has_participant(pid)) {
+        throw std::invalid_argument("Malformed bond data");
+      }
+      rest = next;
+    }
+    // then store them
+    buffer = bonds;
+    for (int i = 0; i < n_bonds; ++i) {
+      auto const [bond, next] = BondEncoding::read(buffer);
+      buffer = next;
       // the bond is stored already if the particle had not left, or if a
       // partner resides on this rank
       auto const row = find(bond.bond_id(), bond.particle_ids());
       set_local(pid, row ? *row : new_row(bond.bond_id(), bond.particle_ids()));
     }
+    assert(buffer.data() == rest.data());
     return buffer;
   }
 };
