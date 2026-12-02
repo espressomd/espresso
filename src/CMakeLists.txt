@@ -23,7 +23,7 @@ if(ESPRESSO_BUILD_TESTS)
   # Target for the unit tests
   add_custom_target(unit_tests_executables)
   add_custom_target(
-    check_unit_tests
+    check_unit_tests JOB_POOL console
     COMMAND ${CMAKE_CTEST_COMMAND} --timeout ${ESPRESSO_TEST_TIMEOUT}
             ${ESPRESSO_CTEST_ARGS} --output-on-failure)
 
