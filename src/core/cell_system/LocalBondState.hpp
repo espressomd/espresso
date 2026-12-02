@@ -52,25 +52,6 @@ template <std::size_t N> struct LocalBondList {
   IdsType ids;
 
   /**
-   * @name Host-side element access
-   * Same as <tt>list(row, col)</tt> and <tt>ids(row)</tt>, with the bounds
-   * checked by an assertion instead of the Kokkos bounds check, whose
-   * message formatting makes the static analyzer (clang-analyzer
-   * ArrayBound) report a false positive when it is reached from a loop.
-   * Use them in host code that fills or reorders the list.
-   */
-  /**@{*/
-  int &particle(std::size_t row, std::size_t col) const {
-    assert(row < list.extent(0) and col < N);
-    return list.data()[row * N + col];
-  }
-  int &bond_id(std::size_t row) const {
-    assert(row < ids.extent(0));
-    return ids.data()[row];
-  }
-  /**@}*/
-
-  /**
    * @brief Make the list hold @p n_rows bonds, which the caller fills in.
    * The memory is kept if it suffices; registered new bonds are dropped.
    */
@@ -138,22 +119,6 @@ struct LocalBondState {
   CountsType counts;
   /** @brief Scratch space: per particle, the next free entry in each list. */
   CountsType cursors;
-
-  /**
-   * @name Host-side access to the scratch space
-   * Same as <tt>counts(i, kind)</tt> and <tt>cursors(i, kind)</tt>, without
-   * the Kokkos bounds check (see @ref LocalBondList::particle).
-   */
-  /**@{*/
-  int &count(std::size_t i, std::size_t kind) const {
-    assert(i < counts.extent(0) and kind < 3u);
-    return counts.data()[3u * i + kind];
-  }
-  int &cursor(std::size_t i, std::size_t kind) const {
-    assert(i < cursors.extent(0) and kind < 3u);
-    return cursors.data()[3u * i + kind];
-  }
-  /**@}*/
   /**
    * @brief Scratch space: per row of the bond table, the index of the owner
    * and the list of the bond (number of particles minus 2), or

@@ -106,9 +106,9 @@ template <std::size_t N> void LocalBondList<N>::merge_new_bonds() {
   reserve(old_count + n_new, true);
   for (std::size_t i = 0u; i < n_new; ++i) {
     for (std::size_t col = 0u; col < N; ++col) {
-      particle(old_count + i, col) = m_new_list[i * N + col];
+      list(old_count + i, col) = m_new_list[i * N + col];
     }
-    bond_id(old_count + i) = m_new_ids[i];
+    ids(old_count + i) = m_new_ids[i];
   }
   count += static_cast<int>(n_new);
   m_new_list.clear();
