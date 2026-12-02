@@ -412,29 +412,17 @@ template <int cao> struct AssignCharge {
               });
         });
     Kokkos::fence();
-    auto const num_threads = execution_space().concurrency();
-    if (num_threads > 1) {
-      kokkos_parallel_range_for<execution_space>(
-          "ReduceInterpolatedCharges", std::size_t{0}, p3m.local_mesh.size,
-          [&p3m, num_threads](std::size_t const i) {
-            value_type acc{};
-            for (int tid = 0; tid < num_threads; ++tid) {
-              acc += p3m.rs_charge_density_kokkos(tid, i);
-            }
-            p3m.rs_charge_density.at(i) = acc;
-          });
-      Kokkos::fence();
-    } else {
-      std::copy_n(p3m.rs_charge_density_kokkos.data(), p3m.local_mesh.size,
-                  p3m.rs_charge_density.begin());
-    }
+    kokkos_reduce_and_zero_replicas<execution_space>(
+        std::span(p3m.rs_charge_density_kokkos.data(),
+                  p3m.rs_charge_density_kokkos.size()),
+        std::span(p3m.rs_charge_density.data(), p3m.local_mesh.size));
   }
 };
 } // namespace
 
 template <typename FloatType, Arch Architecture, class FFTConfig>
 void CoulombP3MImpl<FloatType, Architecture, FFTConfig>::charge_assign() {
-  prepare_fft_mesh(true, false);
+  prepare_fft_mesh(true, true);
 
   Utils::integral_parameter<int, AssignCharge, p3m_min_cao, p3m_max_cao>(
       p3m.params.cao, p3m, *get_system().cell_structure);
