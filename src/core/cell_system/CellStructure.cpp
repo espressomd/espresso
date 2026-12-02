@@ -292,15 +292,15 @@ namespace {
 template <std::size_t N>
 void sort_entries(LocalBondList<N> &bonds, std::vector<std::uint32_t> &rows,
                   int begin, int end) {
-  for (int i = begin + 1; i < end; ++i) {
-    for (int j = i; j > begin and rows[static_cast<std::size_t>(j - 1)] >
-                                      rows[static_cast<std::size_t>(j)];
-         --j) {
-      std::swap(rows[static_cast<std::size_t>(j - 1)],
-                rows[static_cast<std::size_t>(j)]);
-      std::swap(bonds.ids(j - 1), bonds.ids(j));
+  assert(0 <= begin and begin <= end);
+  auto const first = static_cast<std::size_t>(begin);
+  auto const last = static_cast<std::size_t>(end);
+  for (auto i = first + 1u; i < last; ++i) {
+    for (auto j = i; j > first and rows[j - 1u] > rows[j]; --j) {
+      std::swap(rows[j - 1u], rows[j]);
+      std::swap(bonds.bond_id(j - 1u), bonds.bond_id(j));
       for (std::size_t col = 0u; col < N; ++col) {
-        std::swap(bonds.list(j - 1, col), bonds.list(j, col));
+        std::swap(bonds.particle(j - 1u, col), bonds.particle(j, col));
       }
     }
   }
@@ -358,11 +358,9 @@ void CellStructure::build_local_bond_lists() {
           n_part);
     }
   }
-  auto const &counts = bs.counts;
-  auto const &cursors = bs.cursors;
   auto const particle_range = std::make_pair(std::size_t{0}, n_part);
   Kokkos::deep_copy(execution_space{},
-                    Kokkos::subview(counts, particle_range, Kokkos::ALL), 0);
+                    Kokkos::subview(bs.counts, particle_range, Kokkos::ALL), 0);
   auto &row_owner = bs.row_owner;
   auto &row_kind = bs.row_kind;
   row_owner.resize(n_table_rows);
@@ -384,10 +382,10 @@ void CellStructure::build_local_bond_lists() {
         }
         auto const owner = index_of[row.ids[0]];
         assert(owner >= 0 and static_cast<std::size_t>(owner) < n_part);
-        auto const kind = static_cast<int>(row.n) - 2;
+        auto const kind = static_cast<std::size_t>(row.n) - 2u;
         row_owner[r] = owner;
         row_kind[r] = static_cast<std::uint8_t>(kind);
-        Kokkos::atomic_inc(&counts(owner, kind));
+        Kokkos::atomic_inc(&bs.count(static_cast<std::size_t>(owner), kind));
       },
       n_unresolved);
 
@@ -396,18 +394,18 @@ void CellStructure::build_local_bond_lists() {
   for (std::size_t k = 0u; k < 3u; ++k) {
     Kokkos::parallel_scan(
         "offset_local_bonds", Policy(std::size_t{0}, n_part),
-        [&counts, k](std::size_t const i, int &offset, bool const is_final) {
-          auto const n_bonds = counts(i, k);
+        [&bs, k](std::size_t const i, int &offset, bool const is_final) {
+          auto const n_bonds = bs.count(i, k);
           if (is_final) {
-            counts(i, k) = offset;
+            bs.count(i, k) = offset;
           }
           offset += n_bonds;
         },
         n_entries[k]);
   }
   Kokkos::deep_copy(execution_space{},
-                    Kokkos::subview(cursors, particle_range, Kokkos::ALL),
-                    Kokkos::subview(counts, particle_range, Kokkos::ALL));
+                    Kokkos::subview(bs.cursors, particle_range, Kokkos::ALL),
+                    Kokkos::subview(bs.counts, particle_range, Kokkos::ALL));
   bs.pairs.resize(n_entries[0]);
   bs.angles.resize(n_entries[1]);
   bs.dihedrals.resize(n_entries[2]);
@@ -416,46 +414,47 @@ void CellStructure::build_local_bond_lists() {
   }
 
   // store the bonds at the offsets of their owner
-  Kokkos::parallel_for("fill_local_bonds", Policy(std::size_t{0}, n_table_rows),
-                       [&](std::size_t const r) {
-                         if (row_kind[r] == LocalBondState::not_evaluated) {
-                           return;
-                         }
-                         auto const kind = static_cast<int>(row_kind[r]);
-                         auto const &row = table_rows[r];
-                         auto const entry = Kokkos::atomic_fetch_add(
-                             &cursors(row_owner[r], kind), 1);
-                         bs.entry_row[static_cast<std::size_t>(kind)]
-                                     [static_cast<std::size_t>(entry)] =
-                             static_cast<std::uint32_t>(r);
-                         auto const fill = [&](auto &bonds) {
-                           for (std::size_t col = 0u; col < row.n; ++col) {
-                             bonds.list(entry, col) = index_of[row.ids[col]];
-                           }
-                           bonds.ids(entry) = row.bond_id;
-                         };
-                         switch (kind) {
-                         case 0:
-                           fill(bs.pairs);
-                           break;
-                         case 1:
-                           fill(bs.angles);
-                           break;
-                         default:
-                           fill(bs.dihedrals);
-                           break;
-                         }
-                       });
+  Kokkos::parallel_for(
+      "fill_local_bonds", Policy(std::size_t{0}, n_table_rows),
+      [&](std::size_t const r) {
+        if (row_kind[r] == LocalBondState::not_evaluated) {
+          return;
+        }
+        auto const kind = static_cast<std::size_t>(row_kind[r]);
+        auto const owner = static_cast<std::size_t>(row_owner[r]);
+        auto const &row = table_rows[r];
+        auto const index = static_cast<std::size_t>(
+            Kokkos::atomic_fetch_add(&bs.cursor(owner, kind), 1));
+        bs.entry_row[kind][index] = static_cast<std::uint32_t>(r);
+        auto const fill = [&](auto &bonds) {
+          for (std::size_t col = 0u; col < row.n; ++col) {
+            bonds.particle(index, col) = index_of[row.ids[col]];
+          }
+          bonds.bond_id(index) = row.bond_id;
+        };
+        switch (kind) {
+        case 0:
+          fill(bs.pairs);
+          break;
+        case 1:
+          fill(bs.angles);
+          break;
+        default:
+          fill(bs.dihedrals);
+          break;
+        }
+      });
 
   // put the bonds of every owner in the order of the bond table
-  Kokkos::parallel_for(
-      "sort_local_bonds", Policy(std::size_t{0}, n_part),
-      [&](std::size_t const i) {
-        sort_entries(bs.pairs, bs.entry_row[0], counts(i, 0), cursors(i, 0));
-        sort_entries(bs.angles, bs.entry_row[1], counts(i, 1), cursors(i, 1));
-        sort_entries(bs.dihedrals, bs.entry_row[2], counts(i, 2),
-                     cursors(i, 2));
-      });
+  Kokkos::parallel_for("sort_local_bonds", Policy(std::size_t{0}, n_part),
+                       [&](std::size_t const i) {
+                         sort_entries(bs.pairs, bs.entry_row[0], bs.count(i, 0),
+                                      bs.cursor(i, 0));
+                         sort_entries(bs.angles, bs.entry_row[1],
+                                      bs.count(i, 1), bs.cursor(i, 1));
+                         sort_entries(bs.dihedrals, bs.entry_row[2],
+                                      bs.count(i, 2), bs.cursor(i, 2));
+                       });
   Kokkos::fence();
 
   if (n_unresolved != 0) {
