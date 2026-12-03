@@ -136,9 +136,19 @@ private:
   /** Solid state of an unfolded voxel inside the stored region. */
   bool solid(Utils::Vector3i const &index) const;
 
+  /** Offset of a row along z from the query voxel. */
+  struct RowOffset {
+    int di;
+    int dj;
+    /** Lower bound of the squared xy distance to the row, in voxels^2. */
+    int bound2;
+  };
+
   Geometry m_geometry{};
   Region m_region{};
   std::vector<std::uint64_t> m_bits;
+  /** Rows of the search range, by ascending @c bound2. */
+  std::vector<RowOffset> m_rows;
   std::function<void(VoxelMask &)> m_loader;
 };
 

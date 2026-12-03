@@ -22,6 +22,7 @@
 #include <utils/Vector.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -65,6 +66,15 @@ void VoxelMask::set_geometry(Geometry const &g) {
   m_region = {};
   m_bits.clear();
   m_bits.shrink_to_fit();
+  // offsets of the rows along z in the search range, nearest first
+  m_rows.clear();
+  auto const gap = [](int d) { return std::max(std::abs(d) - 1, 0); };
+  for (int di = -g.halo; di <= g.halo; ++di) {
+    for (int dj = -g.halo; dj <= g.halo; ++dj) {
+      m_rows.push_back({di, dj, gap(di) * gap(di) + gap(dj) * gap(dj)});
+    }
+  }
+  std::ranges::stable_sort(m_rows, {}, &RowOffset::bound2);
 }
 
 static std::size_t voxel_count(VoxelMask::Region const &region) {
@@ -186,6 +196,72 @@ bool VoxelMask::is_inside(Utils::Vector3d const &pos) const {
   return solid(voxel_of(m_geometry, image_in_region(pos)));
 }
 
+namespace {
+/** Word of the bit array, inverted if pore voxels (zero bits) are wanted. */
+inline std::uint64_t load_word(std::vector<std::uint64_t> const &bits,
+                               std::size_t w, bool want_solid) {
+  return want_solid ? bits[w] : ~bits[w];
+}
+
+/**
+ * @brief First bit in [@p from, @p to] with value @p want_solid.
+ * @return Its position, or -1 if there is none (also if @p from > @p to).
+ */
+std::int64_t find_first(std::vector<std::uint64_t> const &bits,
+                        std::int64_t from, std::int64_t to, bool want_solid) {
+  if (from > to) {
+    return -1;
+  }
+  auto w = static_cast<std::size_t>(from / 64);
+  auto const w_last = static_cast<std::size_t>(to / 64);
+  auto word =
+      load_word(bits, w, want_solid) & (~std::uint64_t{0} << (from % 64));
+  while (true) {
+    if (w == w_last) {
+      auto const top = to % 64;
+      if (top != 63) {
+        word &= (std::uint64_t{1} << (top + 1)) - 1u;
+      }
+      return word ? static_cast<std::int64_t>(w * 64u) + std::countr_zero(word)
+                  : -1;
+    }
+    if (word) {
+      return static_cast<std::int64_t>(w * 64u) + std::countr_zero(word);
+    }
+    word = load_word(bits, ++w, want_solid);
+  }
+}
+
+/**
+ * @brief Last bit in [@p from, @p to] with value @p want_solid.
+ * @return Its position, or -1 if there is none (also if @p from > @p to).
+ */
+std::int64_t find_last(std::vector<std::uint64_t> const &bits,
+                       std::int64_t from, std::int64_t to, bool want_solid) {
+  if (from > to) {
+    return -1;
+  }
+  auto w = static_cast<std::size_t>(to / 64);
+  auto const w_first = static_cast<std::size_t>(from / 64);
+  auto word = load_word(bits, w, want_solid);
+  if (auto const top = to % 64; top != 63) {
+    word &= (std::uint64_t{1} << (top + 1)) - 1u;
+  }
+  while (true) {
+    if (w == w_first) {
+      word &= ~std::uint64_t{0} << (from % 64);
+      return word ? static_cast<std::int64_t>(w * 64u) + 63 -
+                        std::countl_zero(word)
+                  : -1;
+    }
+    if (word) {
+      return static_cast<std::int64_t>(w * 64u) + 63 - std::countl_zero(word);
+    }
+    word = load_word(bits, --w, want_solid);
+  }
+}
+} // namespace
+
 void VoxelMask::calculate_dist(Utils::Vector3d const &pos, double &dist,
                                Utils::Vector3d &vec) const {
   auto const &g = m_geometry;
@@ -193,6 +269,8 @@ void VoxelMask::calculate_dist(Utils::Vector3d const &pos, double &dist,
   auto const p = image_in_region(pos);
   auto const center = voxel_of(g, p);
   auto const query_solid = solid(center);
+  // look for solid cubes from a pore, and for pore cubes from a solid
+  auto const want_solid = not query_solid;
 
   // inclusive search range
   Utils::Vector3i lo, hi;
@@ -202,26 +280,65 @@ void VoxelMask::calculate_dist(Utils::Vector3d const &pos, double &dist,
                      m_region.lower[a] + m_region.extent[a] - 1);
   }
 
+  // Component of the vector from the cube at @p index to @p p along axis @p a.
+  auto const offset = [&](int a, int index) {
+    auto const cube_lower = g.origin[a] + index * h;
+    return p[a] - std::clamp(p[a], cube_lower, cube_lower + h);
+  };
+
+  // The voxels of a row along z share the x and y components of the distance,
+  // and the z component grows monotonically away from the center voxel, so
+  // only the nearest wanted voxel on either side of it can be closest. Rows
+  // are bit runs in m_bits, which bit scans search a word at a time. Equal
+  // distances go to the lowest index, as in a lexicographic scan of the
+  // search range.
+  auto const &e = m_region.extent;
+  auto const k_lo = lo[2] - m_region.lower[2];
+  auto const k_hi = hi[2] - m_region.lower[2];
+  auto const k_c = center[2] - m_region.lower[2];
   auto best = std::numeric_limits<double>::max();
   Utils::Vector3d best_vec{};
-  Utils::Vector3i index;
-  for (index[0] = lo[0]; index[0] <= hi[0]; ++index[0]) {
-    for (index[1] = lo[1]; index[1] <= hi[1]; ++index[1]) {
-      for (index[2] = lo[2]; index[2] <= hi[2]; ++index[2]) {
-        // look for solid cubes from a pore, and for pore cubes from a solid
-        if (solid(index) == query_solid) {
-          continue;
-        }
-        Utils::Vector3d v;
-        for (int a = 0; a < 3; ++a) {
-          auto const cube_lower = g.origin[a] + index[a] * h;
-          v[a] = p[a] - std::clamp(p[a], cube_lower, cube_lower + h);
-        }
-        auto const d2 = v.norm2();
-        if (d2 < best) {
-          best = d2;
-          best_vec = v;
-        }
+  Utils::Vector3i best_index{};
+  auto const consider = [&](Utils::Vector3d const &v,
+                            Utils::Vector3i const &index) {
+    auto const d2 = v.norm2();
+    if (d2 < best or
+        (d2 == best and
+         std::lexicographical_compare(index.begin(), index.end(),
+                                      best_index.begin(), best_index.end()))) {
+      best = d2;
+      best_vec = v;
+      best_index = index;
+    }
+  };
+  // m_rows lists the row offsets by their least possible squared distance in
+  // the xy plane; the search ends at the first that cannot beat the best
+  // voxel. The bound is relaxed slightly against rounding in offset().
+  auto const h2 = h * h * (1. - 1e-9);
+  for (auto const &row_offset : m_rows) {
+    if (row_offset.bound2 * h2 > best) {
+      break;
+    }
+    auto const i = center[0] + row_offset.di;
+    auto const j = center[1] + row_offset.dj;
+    if (i < lo[0] or i > hi[0] or j < lo[1] or j > hi[1]) {
+      continue;
+    }
+    auto const vx = offset(0, i);
+    auto const vy = offset(1, j);
+    if (vx * vx + vy * vy > best) {
+      continue;
+    }
+    auto const row = (static_cast<std::int64_t>(i - m_region.lower[0]) * e[1] +
+                      static_cast<std::int64_t>(j - m_region.lower[1])) *
+                     e[2];
+    auto const up = find_first(m_bits, row + k_c, row + k_hi, want_solid);
+    auto const down = find_last(m_bits, row + k_lo, row + k_c - 1, want_solid);
+    // the lower index first, so that it wins a tie
+    for (auto const bit : {down, up}) {
+      if (bit >= 0) {
+        auto const k = static_cast<int>(bit - row) + m_region.lower[2];
+        consider({vx, vy, offset(2, k)}, {i, j, k});
       }
     }
   }
