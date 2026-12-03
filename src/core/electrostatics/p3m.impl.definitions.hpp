@@ -412,7 +412,6 @@ template <int cao> struct AssignCharge {
               });
         });
     Kokkos::fence();
-    auto const num_threads = execution_space().concurrency();
     // reduce plane by plane, with the same static partition of the x-planes
     // as the halo exchange and the FFT input extraction; the sum overwrites
     // the previous content of the charge density
@@ -421,22 +420,11 @@ template <int cao> struct AssignCharge {
     assert(p3m.rs_charge_density.size() == p3m.local_mesh.size);
     auto const plane = static_cast<std::size_t>(p3m.local_mesh.dim[1]) *
                        static_cast<std::size_t>(p3m.local_mesh.dim[2]);
-    auto *const rho = p3m.rs_charge_density.data();
-    kokkos_parallel_range_for<execution_space>(
-        "ReduceInterpolatedCharges", 0, p3m.local_mesh.dim[0],
-        [&p3m, num_threads, plane, rho](int const x) {
-          auto const begin = static_cast<std::size_t>(x) * plane;
-          auto const end = begin + plane;
-          for (auto i = begin; i < end; ++i) {
-            rho[i] = p3m.rs_charge_density_kokkos(0, i);
-          }
-          for (int tid = 1; tid < num_threads; ++tid) {
-            for (auto i = begin; i < end; ++i) {
-              rho[i] += p3m.rs_charge_density_kokkos(tid, i);
-            }
-          }
-        });
-    Kokkos::fence();
+    kokkos_reduce_and_zero_replicas<execution_space>(
+        std::span(p3m.rs_charge_density_kokkos.data(),
+                  p3m.rs_charge_density_kokkos.size()),
+        std::span(p3m.rs_charge_density.data(), p3m.local_mesh.size), plane,
+        true);
   }
 };
 } // namespace
