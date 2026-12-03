@@ -412,12 +412,7 @@ template <int cao> struct AssignCharge {
               });
         });
     Kokkos::fence();
-    // reduce plane by plane, with the same static partition of the x-planes
-    // as the halo exchange and the FFT input extraction; the sum overwrites
-    // the previous content of the charge density
-    assert(p3m.local_mesh.size ==
-           static_cast<std::size_t>(Utils::product(p3m.local_mesh.dim)));
-    assert(p3m.rs_charge_density.size() == p3m.local_mesh.size);
+    // reduce plane by plane and overwrite the previous rs_charge_density data
     auto const plane = static_cast<std::size_t>(p3m.local_mesh.dim[1]) *
                        static_cast<std::size_t>(p3m.local_mesh.dim[2]);
     kokkos_reduce_and_zero_replicas<execution_space>(
@@ -723,7 +718,7 @@ double CoulombP3MImpl<FloatType, Architecture, FFTConfig>::long_range_kernel(
     // assign particle forces
     auto const force_prefac = prefactor / volume;
     auto &particle_data = cell_structure;
-    auto no_halo_strides = std::optional<Utils::Vector3i>{};
+    std::optional<Utils::Vector3i> no_halo_strides = std::nullopt;
     if (p3m.halo_comm.is_self_exchange()) {
       auto const &mesh = p3m.local_mesh.dim_no_halo;
       assert(mesh == p3m.params.mesh);

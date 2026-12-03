@@ -91,16 +91,17 @@ static void p3m_add_block(FloatType const *in, FloatType *out,
 }
 
 static bool boxes_overlap(int const a[3], int const b[3], int const size[3]) {
-  for (int j = 0; j < 3; ++j) {
+  for (int j = 0u; j < 3u; ++j) {
     if (a[j] + size[j] <= b[j] or b[j] + size[j] <= a[j])
       return false;
   }
   return true;
 }
 
-/** Add or copy the block of dimensions size[3] at src[3] to the block at
- *  dst[3] of the same grids of dimensions dim[3], for all grids. The blocks
- *  must not overlap. The rows of the block are distributed over the threads.
+/**
+ * Add or copy the block of dimensions size[3] at src[3] to the block at
+ * dst[3] of the same grids of dimensions dim[3], for all grids. The blocks
+ * must not overlap. The rows of the block are distributed over the threads.
  */
 template <bool add, typename FloatType>
 static void p3m_self_block(std::span<FloatType *> meshes, int const src[3],
@@ -118,7 +119,7 @@ static void p3m_self_block(std::span<FloatType *> meshes, int const src[3],
         int const m = row % n_cols;
         auto const src_offset = offset(src, s, m);
         auto const dst_offset = offset(dst, s, m);
-        for (auto mesh : meshes) {
+        for (auto *mesh : meshes) {
           auto const *const in = mesh + src_offset;
           auto *const out = mesh + dst_offset;
           if constexpr (add) {
@@ -210,13 +211,14 @@ void p3m_send_mesh<FloatType>::resize(boost::mpi::communicator const &comm,
     max = std::max(max, s_size[l] + s_size[r]);
     max = std::max(max, r_size[l] + r_size[r]);
   }
-  /* on a single rank, the received block of each direction is a disjoint
-   * block of the same mesh (unless the halo is wider than the local mesh) */
+  /* with 1 MPI rank, all 6 neighbors are rank 0, and when each send block
+   * and its matching receive block have the same shape and don't overlap, the
+   * received block of each direction is a disjoint block of the same mesh */
   self_exchange = true;
   for (int s_dir = 0; s_dir < 6; s_dir++) {
     auto const r_dir = (s_dir % 2 == 0) ? s_dir + 1 : s_dir - 1;
     if (node_neighbors[s_dir] != comm.rank() or
-        not std::equal(s_dim[s_dir], s_dim[s_dir] + 3, r_dim[r_dir]) or
+        not std::ranges::equal(s_dim[s_dir], r_dim[r_dir]) or
         (s_size[s_dir] > 0 and
          boxes_overlap(s_ld[s_dir], r_ld[r_dir], s_dim[s_dir]))) {
       self_exchange = false;
@@ -255,6 +257,7 @@ void p3m_send_mesh<FloatType>::gather_grid(boost::mpi::communicator const &comm,
                                            std::span<FloatType *> meshes,
                                            Utils::Vector3i const &dim) {
   if (self_exchange) {
+    // avoid serialization on 1 MPI rank by copying memory directly in-place
     for (int s_dir = 0; s_dir < 6; s_dir++) {
       auto const r_dir = (s_dir % 2 == 0) ? s_dir + 1 : s_dir - 1;
       if (s_size[s_dir] > 0) {
@@ -305,6 +308,7 @@ void p3m_send_mesh<FloatType>::spread_grid(boost::mpi::communicator const &comm,
                                            std::span<FloatType *> meshes,
                                            Utils::Vector3i const &dim) {
   if (self_exchange) {
+    // avoid serialization on 1 MPI rank by copying memory directly in-place
     for (int s_dir = 5; s_dir >= 0; s_dir--) {
       auto const r_dir = (s_dir % 2 == 0) ? s_dir + 1 : s_dir - 1;
       if (s_size[s_dir] > 0) {
