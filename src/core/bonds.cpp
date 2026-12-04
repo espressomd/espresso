@@ -37,7 +37,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -383,23 +382,6 @@ void sync_bond_tuples(std::vector<BondTuple> &tuples,
   Utils::Mpi::all_gather_buffer(tuples, comm);
 }
 
-std::vector<BondTuple> gather_bonds_of_particles(
-    System::System const &system, std::span<const int> pids,
-    std::function<bool(BondRecord const &, int)> const &pred) {
-  std::vector<BondTuple> bonds;
-  for (auto const pid : pids) {
-    if (local_particle(system, pid) != nullptr) {
-      for (auto const bond : system.cell_structure->bond_table().view(pid)) {
-        if (pred(bond, pid)) {
-          bonds.push_back(BondTuple::from(bond));
-        }
-      }
-    }
-  }
-  sync_bond_tuples(bonds, ::comm_cart);
-  return bonds;
-}
-
 namespace {
 /** @brief Owned bonds of particles, fetched to the head node. */
 std::unordered_map<int, std::vector<BondTuple>> bond_fetch_cache;
@@ -466,7 +448,7 @@ bool is_bond_storage_consistent(System::System const &system) {
     }
     for (auto const &[bond, counts] : holders) {
       auto const &ids = bond.particle_ids;
-      // each distinct participant lists it the same number of times
+      // each distinct participant lists it once per stored copy
       std::map<int, int> expected;
       for (auto const pid : ids) {
         expected[pid] = counts.begin()->second;

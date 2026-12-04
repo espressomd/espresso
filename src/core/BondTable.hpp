@@ -235,8 +235,8 @@ private:
     return std::nullopt;
   }
 
-  /** @brief Store a bond whose participants all reside on other ranks;
-   *  see @c set_local(). */
+  /** @brief Create a row with no local participant yet. The caller must
+   *  then call @c set_local() for each participant residing on this rank. */
   std::uint32_t new_row(int bond_id, std::span<const int> ids) {
     assert(bond_id >= 0);
     assert(not ids.empty() and ids.size() <= max_bond_particles);

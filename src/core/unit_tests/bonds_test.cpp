@@ -44,6 +44,7 @@
 #include <functional>
 #include <iterator>
 #include <ranges>
+#include <span>
 #include <vector>
 
 /**
@@ -70,19 +71,41 @@ BOOST_TEST_GLOBAL_CONFIGURATION(GlobalConfig);
 BOOST_AUTO_TEST_SUITE(suite)
 
 namespace {
+/**
+ * @brief Collect the bonds of particles selected by @p pred, identically
+ * on all MPI ranks. A bond is collected once per particle that selects it.
+ */
+template <typename Pred>
+std::vector<BondTuple> gather_bonds_of_particles(System::System const &system,
+                                                 std::span<const int> pids,
+                                                 Pred &&pred) {
+  std::vector<BondTuple> bonds;
+  for (auto const pid : pids) {
+    if (system.cell_structure->get_non_ghost_particle(pid) != nullptr) {
+      for (auto const bond : system.cell_structure->bond_table().view(pid)) {
+        if (pred(bond, pid)) {
+          bonds.push_back(BondTuple::from(bond));
+        }
+      }
+    }
+  }
+  ::sync_bond_tuples(bonds, ::comm_cart);
+  return bonds;
+}
+
 auto const any_bond = [](BondRecord const &, int) { return true; };
 
 /** @brief All bonds the particle @p pid participates in. */
 auto bonds_of(int pid) {
   auto const pids = std::array<int, 1>{{pid}};
-  return ::gather_bonds_of_particles(System::get_system(), pids, any_bond);
+  return gather_bonds_of_particles(System::get_system(), pids, any_bond);
 }
 
 /** @brief Sorted ids of the bonds a particle owns. */
 auto owned_bond_ids(int pid) {
   auto const pids = std::array<int, 1>{{pid}};
   std::vector<int> bond_ids;
-  for (auto const &[bond_id, ids] : ::gather_bonds_of_particles(
+  for (auto const &[bond_id, ids] : gather_bonds_of_particles(
            System::get_system(), pids, [](BondRecord const &bond, int p) {
              return bond.owner_id() == p;
            })) {
@@ -268,7 +291,7 @@ BOOST_FIXTURE_TEST_CASE(particle_removal, RemoveAllParticles) {
 
   /* bonds of particles, restricted to the ones they own */
   auto const pids = std::array<int, 2>{{3, 4}};
-  BOOST_CHECK((::gather_bonds_of_particles(
+  BOOST_CHECK((gather_bonds_of_particles(
                    system, pids, [](BondRecord const &bond, int pid) {
                      return bond.owner_id() == pid;
                    }) == std::vector<BondTuple>{{pair_bond_id, {3, 4}}}));

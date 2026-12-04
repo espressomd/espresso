@@ -237,7 +237,7 @@ private:
   bool m_virial_replicas_dirty = false;
 #endif
   std::unique_ptr<LocalBondState> m_bond_state;
-  /** @brief Bonds of the particles residing on this rank. */
+  /** @brief Every bond with at least one participant on this rank. */
   BondTable m_bond_table;
   std::unique_ptr<ListType> m_verlet_list_cabana;
   /**

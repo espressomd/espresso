@@ -584,8 +584,9 @@ class ParticleHandle(ScriptInterfaceHelper):
         only for the first of the particles it was created with, e.g. a bond
         created with ``system.bonds[bond].add((p1, p2))`` is listed for
         ``p1`` but not for ``p2``. The bond information is not stored in the
-        particle: it is looked up in the bonds of the system. You need to
-        define a bonded interaction.
+        particle: it is looked up in the bonds of the system. Bonds set
+        through this property must already be added to
+        ``system.bonded_inter``; ``system.bonds[bond]`` adds it if needed.
 
         A bond tuple is specified as a bond identifier associated with
         a particle ``(bond_ID, (*part_ID,))``. A single particle may contain
@@ -767,8 +768,8 @@ class ParticleHandle(ScriptInterfaceHelper):
         - If the bond type has been added to the active bonded interactions
         - If the number of bond partners fits the bond type
 
-        Throws an exception if any of these are not met. Whether the bond
-        type exists is checked by the core when the bond is added.
+        Throws an exception if any of these are not met. A numerical bond
+        id is looked up in the core, which throws if no such bond exists.
 
         Normalize the bond, i.e. replace bond ids by bond objects and particle
         objects by particle ids.

@@ -25,8 +25,8 @@ import numpy as np
 class DistributedBonds(ut.TestCase):
 
     """
-    Bonds are stored in the participating particles and move with them
-    between MPI ranks. A periodic zigzag chain spans the box along x, which
+    Every rank stores the bonds that have a participant on it, so the
+    bonds follow their particles between MPI ranks. A periodic zigzag chain spans the box along x, which
     is split into one domain per rank, so that bonds cross every domain
     boundary and the periodic boundary.
     """

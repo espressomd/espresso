@@ -79,16 +79,17 @@ class BindCentersAcrossRanks(ut.TestCase):
         return len(self.p0.bonds) + len(self.p1.bonds)
 
     def refresh_ghosts(self):
-        """Resort, so that ghost bond lists are overwritten by the bond
-        lists of the real particles."""
+        """Resort, so that the bond tables are updated for the new
+        particle positions."""
         self.system.cell_system.resort()
         self.system.integrator.run(0, recalc_forces=True)
 
     def check_partner_removal(self, bind):
         """
         Removing the particle that does *not* own the bond must also
-        remove the bond from its owner. This relies on the mirror entry
-        stored on the real copy of the removed particle.
+        remove the bond from its owner. This relies on the bond being
+        indexed under the removed partner in the bond table of the rank
+        where that partner resides.
         """
         bind()
         self.assertGreaterEqual(self.n_bonds(), 1)
@@ -98,10 +99,10 @@ class BindCentersAcrossRanks(ut.TestCase):
             owner, partner = partner, owner
         if partner.bonds:
             self.skipTest("both particles own a bond (duplicate bond), "
-                          "the mirror entry cannot be probed")
+                          "the partner's index entry cannot be probed")
         partner.remove()
         self.assertEqual(owner.bonds, (), msg="dangling bond on the owner: "
-                         "no mirror entry on the removed partner")
+                         "bond not indexed under the removed partner")
         # a dangling bond cannot be resolved by the force calculation
         self.system.integrator.run(1, recalc_forces=True)
 
@@ -110,8 +111,8 @@ class BindCentersAcrossRanks(ut.TestCase):
         self.check_partner_removal(self.bind_by_interface)
 
     def test_partner_removal_bind_centers(self):
-        """Regression test: the mirror entry used to be written only on
-        the ghost copy of the partner, never on its owning rank."""
+        """Regression test: the bond used to be recorded only on the
+        ghost copy of the partner, never on the rank where it resides."""
         self.check_partner_removal(self.bind_by_collision)
 
     def test_no_duplicate_bond(self):
@@ -121,7 +122,7 @@ class BindCentersAcrossRanks(ut.TestCase):
 
     def test_no_duplicate_bond_later_steps(self):
         """The pair must not be bound again in later steps, neither
-        before nor after the ghost bond lists were refreshed."""
+        before nor after the bond tables were refreshed."""
         system = self.system
         system.collision_detection.protocol = espressomd.collision_detection.BindCenters(
             distance=0.05, bond_centers=self.bond)

@@ -215,6 +215,7 @@ private:
   /**
    * @brief Write the particle bonds (currently only pairs).
    * @param particles Particle range for which to write bonds.
+   * @param bond_table Bonds of the particles on this rank.
    */
   void write_connectivity(const ParticleRange &particles,
                           BondTable const &bond_table);

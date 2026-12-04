@@ -407,8 +407,8 @@ class ParticleSliceTest(ut.TestCase):
         """
         Regression test: bulk-assigning bonds through a particle slice must
         only clear a bond whose *every* participant is part of that same
-        reassignment. A mirror entry whose owner lies outside the slice
-        must survive, otherwise a bond that particle still needs would be
+        reassignment. A bond whose owner lies outside the slice must
+        survive, otherwise a bond that particle still needs would be
         silently deleted.
         """
         fene = espressomd.interactions.FeneBond(k=1, d_r_max=1, r_0=1)
@@ -418,8 +418,8 @@ class ParticleSliceTest(ut.TestCase):
         self.system.bonds[fene].add((self.p0, self.p2.id))
         self.assertEqual(self.p0.bonds, ((fene, self.p2.id),))
 
-        # p0 (the bond owner) is not part of this slice; only p2 (which
-        # holds a mirror entry for that bond) and p3 are reassigned.
+        # p0 (the bond owner) is not part of this slice; only p2 (a
+        # partner in that bond) and p3 are reassigned.
         self.p2p3.bonds = []
         self.assertEqual(self.p0.bonds, ((fene, self.p2.id),))
 

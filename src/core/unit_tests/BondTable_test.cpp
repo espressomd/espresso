@@ -305,8 +305,9 @@ BOOST_AUTO_TEST_CASE(malformed_input) {
   check_unchanged({2, 0, 2, 1, 2, 0, 2, 2, 3}); // second bond not of pid
 }
 
-BOOST_AUTO_TEST_CASE(inconsistent_state) {
-  /* particle 2 no longer lists the bond (1, 2), but has other bonds */
+BOOST_AUTO_TEST_CASE(remove_after_erase_and_readd) {
+  /* particle 2 is erased (e.g. it left the rank) and comes back with a new
+   * bond: the bond (1, 2) it no longer lists can still be removed */
   BondTable table;
   add(table, 0, {1, 2}, {1, 2});
   add(table, 0, {2, 3}, {2, 3});

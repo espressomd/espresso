@@ -37,9 +37,11 @@
 /**
  * @brief Number of bonds processed per parallel work item.
  *
- * Every bond kernel obtains its ScatterView accessors once per chunk instead
- * of once per bond: on the OpenMP backend `ScatterView::access()` queries the
- * hardware thread id, which is comparable in cost to a cheap bond force.
+ * The force kernels obtain their ScatterView accessors once per chunk
+ * (see `run_range()`) instead of once per bond: on the OpenMP backend
+ * `ScatterView::access()` queries the hardware thread id, which is
+ * comparable in cost to a cheap bond force. The energy and pressure kernels
+ * are still called once per bond within each chunk.
  */
 inline constexpr std::size_t bond_kernel_chunk_size = 128;
 
@@ -99,10 +101,6 @@ struct PairBondsKernel {
       Coulomb::ShortRangeForceKernel::kernel_type const *coulomb_kernel_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)), coulomb_kernel(coulomb_kernel_) {}
-
-  ESPRESSO_ATTR_ALWAYS_INLINE inline void operator()(std::size_t idx) const {
-    run_range(idx, idx + 1);
-  }
 
   /** @brief Process bonds `[begin, end)` with one set of accessors. */
   ESPRESSO_ATTR_ALWAYS_INLINE inline void run_range(std::size_t begin,
@@ -222,10 +220,6 @@ struct AngleBondsKernel {
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)) {}
 
-  ESPRESSO_ATTR_ALWAYS_INLINE inline void operator()(std::size_t idx) const {
-    run_range(idx, idx + 1);
-  }
-
   /** @brief Process bonds `[begin, end)` with one force accessor. */
   ESPRESSO_ATTR_ALWAYS_INLINE inline void run_range(std::size_t begin,
                                                     std::size_t end) const {
@@ -298,10 +292,6 @@ struct DihedralBondsKernel {
                       LocalBondList<4>::IdsType bond_ids_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)) {}
-
-  ESPRESSO_ATTR_ALWAYS_INLINE inline void operator()(std::size_t idx) const {
-    run_range(idx, idx + 1);
-  }
 
   /** @brief Process bonds `[begin, end)` with one force accessor. */
   ESPRESSO_ATTR_ALWAYS_INLINE inline void run_range(std::size_t begin,

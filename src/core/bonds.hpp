@@ -41,7 +41,6 @@
 
 #include <compare>
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -213,7 +212,8 @@ void check_bond_can_be_removed(System::System const &system, int bond_id,
  * one of @p pids.
  *
  * Must be called on all MPI ranks with the same arguments. Every rank
- * stores a bond under all its participants, so it removes its copies of
+ * stores each bond it knows of under its local participants and, in the
+ * remote index, under its other participants, so it removes its copies of
  * these bonds without communication.
  *
  * The caller is responsible for calling
@@ -318,24 +318,6 @@ void sync_bond_tuples(std::vector<BondTuple> &tuples,
                       boost::mpi::communicator const &comm);
 
 /**
- * @brief Collect bonds of particles, identically on all MPI ranks.
- *
- * Each rank collects the bonds of those particles in @p pids that reside
- * on it, then the lists are combined (see @ref sync_bond_tuples()).
- * Collective over all MPI ranks.
- *
- * @param system  The system.
- * @param pids    Particle ids.
- * @param pred    Callable <tt>bool(BondRecord const &, int pid)</tt>
- *                selecting the bonds of interest of particle @c pid.
- *                A bond is collected once per particle that selects it.
- * @return Tuples suitable for @ref remove_bond().
- */
-std::vector<BondTuple> gather_bonds_of_particles(
-    System::System const &system, std::span<const int> pids,
-    std::function<bool(BondRecord const &, int)> const &pred);
-
-/**
  * @brief Fetch the bonds owned by particles from the ranks where they
  * reside, with a single collective, into a cache on the head node.
  *
@@ -361,10 +343,10 @@ void invalidate_bond_fetch_cache();
  * @brief Check that the bonds are listed consistently.
  *
  * Every bond must be listed by each of its distinct participants, as seen
- * from the rank where the participant resides, the same number of times,
- * and by no other particle. Collective over all MPI
- * ranks, with a cost proportional to the total number of bonds; meant for
- * tests and additional checks.
+ * from the rank where the participant resides, once per stored copy of the
+ * bond, and by no other particle. Collective over all MPI ranks, with a cost
+ * proportional to the total number of bonds; meant for tests and additional
+ * checks.
  *
  * @return the result, on all ranks.
  */
