@@ -207,6 +207,11 @@ private:
   int m_max_id = 0;
   std::unique_ptr<Kokkos::View<int *, memory_space>> m_id_to_index;
   std::unique_ptr<ForceType> m_local_force;
+  /**
+   * @brief Scatter view of @c m_local_force. Its replicas are all-zero
+   * outside of a force calculation: they are zero-filled on creation, and
+   * every reduction (@ref contribute_and_reset_force_replicas) zeroes them.
+   */
   std::optional<ScatterForce> m_scatter_force;
 #ifdef ESPRESSO_ROTATION
   std::unique_ptr<ForceType> m_local_torque;
@@ -937,8 +942,13 @@ public:
   void set_kokkos_handle(std::shared_ptr<KokkosHandle> handle);
   void rebuild_local_properties(double pair_cutoff);
   void reset_local_properties();
-  /** @brief Zero the local force view and its scatter replicas. */
+  /** @brief Zero the local force view. Its scatter replicas are zero. */
   void reset_local_force_buffers();
+  /**
+   * @brief Add the scatter replicas to the local force view and zero them.
+   * Every force calculation that scatters forces ends with this reduction.
+   */
+  void contribute_and_reset_force_replicas();
 
   auto &get_id_to_index() { return *m_id_to_index; }
   auto &get_local_force() { return *m_local_force; }
