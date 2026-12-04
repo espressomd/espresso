@@ -39,6 +39,7 @@
 #include <functional>
 #include <iterator>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 ESPRESSO_ATTR_ALWAYS_INLINE inline void
@@ -324,20 +325,25 @@ void cabana_short_range(auto const &pair_bonds_kernel,
     auto const n_pair_bonds = bs.pairs.count;
     auto const n_angle_bonds = bs.angles.count;
     auto const n_dihedral_bonds = bs.dihedrals.count;
+    // Bonds are dispatched in contiguous chunks so that each work item fetches
+    // its ScatterView accessors once (see @ref bond_kernel_chunk_size).
+    auto const run_chunked = [](auto const &name, auto const &kernel,
+                                std::size_t n_bonds) {
+      using Kernel = std::remove_cvref_t<decltype(kernel)>;
+      kokkos_parallel_range_for<host_space>(
+          name, std::size_t{0}, bond_kernel_n_chunks(n_bonds),
+          ChunkedBondsKernel<Kernel>{kernel, n_bonds});
+    };
     if (n_pair_bonds > 0) {
-      kokkos_parallel_range_for<host_space>("for_each_local_pair_bonds",
-                                            std::size_t{0}, n_pair_bonds,
-                                            pair_bonds_kernel);
+      run_chunked("for_each_local_pair_bonds", pair_bonds_kernel, n_pair_bonds);
     }
     if (n_angle_bonds > 0) {
-      kokkos_parallel_range_for<host_space>("for_each_local_angle_bonds",
-                                            std::size_t{0}, n_angle_bonds,
-                                            angle_bonds_kernel);
+      run_chunked("for_each_local_angle_bonds", angle_bonds_kernel,
+                  n_angle_bonds);
     }
     if (n_dihedral_bonds > 0) {
-      kokkos_parallel_range_for<host_space>("for_each_local_dihedral_bonds",
-                                            std::size_t{0}, n_dihedral_bonds,
-                                            dihedral_bonds_kernel);
+      run_chunked("for_each_local_dihedral_bonds", dihedral_bonds_kernel,
+                  n_dihedral_bonds);
     }
     if (n_pair_bonds != 0 or n_angle_bonds != 0 or n_dihedral_bonds != 0) {
       Kokkos::fence();
