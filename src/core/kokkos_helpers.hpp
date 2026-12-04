@@ -99,37 +99,62 @@ auto kokkos_scatter_view_replicas(
  * The replicas are consecutive arrays of @c dest.size() values. The
  * summation order is the one of @c Kokkos::Experimental::contribute:
  * <tt>dest += replica_0; dest += replica_1; ...</tt>
+ * With @p overwrite, the first replica replaces the content of @c dest:
+ * <tt>dest = replica_0; dest += replica_1; ...</tt>
  *
- * Blocks of 512 values are reduced replica by replica, so that only two
- * contiguous streams are accessed at a time. A loop over all replicas for
- * every value instead accesses one stream per replica; when
+ * The values are distributed over the threads in partitions of
+ * @p partition consecutive values. Within a partition, blocks of 512
+ * values are reduced replica by replica, so that only two contiguous
+ * streams are accessed at a time. A loop over all replicas for every value
+ * instead accesses one stream per replica; when
  * <tt>dest.size() * sizeof(T)</tt> is a multiple of the page size, all
  * streams map to the same L1 cache sets and their loads and stores 4K-alias.
+ *
+ * @param replicas   Per-thread replicas.
+ * @param dest       Destination.
+ * @param partition  Number of consecutive values per parallel work item.
+ * @param overwrite  Overwrite @c dest instead of adding to it.
  */
 template <class ExecutionSpace = Kokkos::DefaultHostExecutionSpace, typename T>
-void kokkos_reduce_and_zero_replicas(std::span<T> replicas, std::span<T> dest) {
+void kokkos_reduce_and_zero_replicas(std::span<T> replicas, std::span<T> dest,
+                                     std::size_t partition = 512u,
+                                     bool overwrite = false) {
   constexpr std::size_t block = 512u;
   auto const n_values = dest.size();
   if (n_values == 0u) {
     return;
   }
+  assert(partition > 0u);
   assert(replicas.size() % n_values == 0u);
   auto const n_replicas = replicas.size() / n_values;
-  auto const n_blocks = (n_values + block - 1u) / block;
+  assert(n_replicas > 0u or not overwrite);
+  auto const n_partitions = (n_values + partition - 1u) / partition;
   auto *const rep = replicas.data();
   auto *const out = dest.data();
   kokkos_parallel_range_for<ExecutionSpace>(
-      "ReduceAndZeroReplicas", std::size_t{0}, n_blocks,
-      [rep, out, n_replicas, n_values](std::size_t const b) {
-        auto const begin = b * block;
-        auto const end = std::min(begin + block, n_values);
-        for (std::size_t t = 0u; t < n_replicas; ++t) {
-          auto *const rep_t = rep + t * n_values;
+      "ReduceAndZeroReplicas", std::size_t{0}, n_partitions,
+      [rep, out, n_replicas, n_values, partition,
+       overwrite](std::size_t const p) {
+        auto const p_begin = p * partition;
+        auto const p_end = std::min(p_begin + partition, n_values);
+        for (auto begin = p_begin; begin < p_end; begin += block) {
+          auto const end = std::min(begin + block, p_end);
           // auto-vectorized; a forced omp simd hint is an error under Clang
           // with -ftrapping-math (ESPRESSO_BUILD_WITH_FPE)
-          for (std::size_t i = begin; i < end; ++i) {
-            out[i] += rep_t[i];
-            rep_t[i] = T{0};
+          std::size_t t = 0u;
+          if (overwrite) {
+            for (std::size_t i = begin; i < end; ++i) {
+              out[i] = rep[i];
+              rep[i] = T{0};
+            }
+            t = 1u;
+          }
+          for (; t < n_replicas; ++t) {
+            auto *const rep_t = rep + t * n_values;
+            for (std::size_t i = begin; i < end; ++i) {
+              out[i] += rep_t[i];
+              rep_t[i] = T{0};
+            }
           }
         }
       });
