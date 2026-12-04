@@ -253,8 +253,8 @@ std::size_t calc_transmit_size(BoxGeometry const &box_geo,
   // shifted positions, and no shift is passed here).
   // 12 flags (4096 entries) with all features enabled; the limit leaves room
   // for a few more flags while keeping the one-time tabulation cheap.
-  constexpr std::size_t n_combinations = std::bit_ceil(GHOSTTRANS_ALL + 1u);
-  static_assert(n_combinations <= 65536u, "size table too large");
+  constexpr std::size_t table_size = std::bit_ceil(GHOSTTRANS_ALL + 1u);
+  static_assert(table_size <= 65536u, "size table too large");
   auto const compute = [&box_geo](unsigned parts) {
     SerializationSizeCalculator sizeof_archive;
     Particle p{};
@@ -263,13 +263,13 @@ std::size_t calc_transmit_size(BoxGeometry const &box_geo,
     return sizeof_archive.size();
   };
   static auto const table = [&compute]() {
-    std::vector<std::size_t> sizes(n_combinations);
-    for (unsigned parts = 0u; parts < n_combinations; ++parts) {
+    std::vector<std::size_t> sizes(table_size);
+    for (unsigned parts = 0u; parts < table_size; ++parts) {
       sizes[parts] = compute(parts);
     }
     return sizes;
   }();
-  return (data_parts < n_combinations) ? table[data_parts]
+  return (data_parts < table_size) ? table[data_parts]
                                        : compute(data_parts);
 }
 
