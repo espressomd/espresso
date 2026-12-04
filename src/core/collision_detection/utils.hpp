@@ -98,27 +98,21 @@ inline void add_bonds_on_all_ranks(System::System &system,
 }
 
 /**
- * @brief Bind the centers of the colliding particles.
+ * @brief Gather the local collision queues into the global queue.
  *
- * The local queues are gathered into the global collision queue, because
- * a new bond must be stored on every rank where one of its participants
+ * A new bond must be stored on every rank where one of its participants
  * resides, while a collision across a rank boundary may be queued on only
- * one of the ranks, or on both. Each pair is ordered as (smaller id, larger id)
- * and duplicates are removed, so that exactly one bond is created per colliding
- * pair, owned by the particle with the smaller id.
+ * one of the ranks, or on both. Each pair is ordered as (smaller id, larger
+ * id) and duplicates are removed, so that exactly one bond is created per
+ * colliding pair, owned by the particle with the smaller id.
  *
- * The bond is also registered in the flat bond lists of the rank where its
- * owner is a non-ghost particle, which avoids rebuilding these lists. This
- * matches the rank that evaluates the bond after the next rebuild.
+ * Collective: must be called on all ranks.
  *
  * @param[in] collision_queue  Local queue.
- * @return The global collision queue, identical on all ranks, without
- *         duplicates, and with each pair ordered as (smaller id, larger id).
+ * @return The global collision queue, identical on all ranks.
  */
-inline auto add_bind_centers(std::vector<CollisionPair> const &collision_queue,
-                             System::System &system, int bond_id) {
-  auto &cell_structure = *system.cell_structure;
-  // gather and put every pair in a fixed order: (smaller id, larger id)
+inline auto
+make_global_collision_queue(std::vector<CollisionPair> const &collision_queue) {
   auto global_queue = gather_collision_queue(collision_queue);
   for (auto &c : global_queue) {
     if (c.first > c.second) {
@@ -128,7 +122,23 @@ inline auto add_bind_centers(std::vector<CollisionPair> const &collision_queue,
   std::ranges::sort(global_queue);
   auto const [first, last] = std::ranges::unique(global_queue);
   global_queue.erase(first, last);
+  return global_queue;
+}
 
+/**
+ * @brief Bind the centers of the colliding particles.
+ *
+ * The bond is also registered in the flat bond lists of the rank where its
+ * owner is a non-ghost particle, which avoids rebuilding these lists. This
+ * matches the rank that evaluates the bond after the next rebuild.
+ *
+ * Collective: must be called on all ranks with the same queue.
+ *
+ * @param[in] global_queue  Queue from @ref make_global_collision_queue().
+ */
+inline void add_bind_centers(std::vector<CollisionPair> const &global_queue,
+                             System::System &system, int bond_id) {
+  auto &cell_structure = *system.cell_structure;
   for (auto const &c : global_queue) {
     // bond list on all ranks: the same single bond, owned by c.first
     ::add_bond(system, bond_id, {c.first, c.second});
@@ -138,7 +148,6 @@ inline auto add_bind_centers(std::vector<CollisionPair> const &collision_queue,
       cell_structure.add_new_bond(bond_id, {c.first, c.second});
     }
   }
-  return global_queue;
 }
 
 } // namespace CollisionDetection

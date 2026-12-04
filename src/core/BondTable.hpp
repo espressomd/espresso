@@ -336,7 +336,7 @@ public:
   }
 
   /** @brief Whether most rows are free, see @ref compact(). */
-  bool is_wasteful() const {
+  bool should_compact() const {
     return m_free.size() > 1024u and 2u * m_free.size() > m_rows.size();
   }
 
@@ -453,7 +453,7 @@ public:
 
   /** @brief Forget a particle that no longer resides on this rank. The
    *  bonds of its partners on this rank are kept. */
-  void erase(int pid) {
+  void forget_particle(int pid) {
     auto const rows = rows_of(pid);
     for (auto const row : rows) {
       clear_local(pid, row);
@@ -468,7 +468,7 @@ public:
    */
   void extract(int pid, std::vector<int> &buffer) {
     copy_to(pid, buffer);
-    erase(pid);
+    forget_particle(pid);
   }
 
   /** @brief Append the bonds of a particle to a buffer, in the format of

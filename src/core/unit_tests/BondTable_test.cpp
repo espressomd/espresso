@@ -145,7 +145,7 @@ BOOST_AUTO_TEST_CASE(remove_and_reuse) {
   BOOST_CHECK_EQUAL(table.n_particles(), 0u);
 }
 
-BOOST_AUTO_TEST_CASE(remove_if_and_erase) {
+BOOST_AUTO_TEST_CASE(remove_if_and_forget_particle) {
   BondTable table;
   add(table, 0, {1, 2}, {1, 2});
   add(table, 1, {3, 1, 4}, {3, 1});
@@ -164,7 +164,7 @@ BOOST_AUTO_TEST_CASE(remove_if_and_erase) {
 
   /* a particle that leaves no longer lists its bonds; bonds with another
    * local participant are kept, the others are freed */
-  table.erase(1);
+  table.forget_particle(1);
   BOOST_CHECK(table.view(1).empty());
   BOOST_CHECK((as_tuples(table.view(2)) == std::vector<Tuple>{{0, {1, 2}}}));
   BOOST_CHECK_EQUAL(table.size(), 1u);
@@ -192,10 +192,10 @@ BOOST_AUTO_TEST_CASE(remove_bonds_of) {
   BOOST_CHECK_EQUAL(table.size(), 1u);
 
   /* a particle that left this rank is still known to its local partners */
-  table.erase(3);
+  table.forget_particle(3);
   BOOST_CHECK(table.empty());
   add(table, 0, {6, 7}, {6, 7});
-  table.erase(7);
+  table.forget_particle(7);
   BOOST_CHECK_EQUAL(table.size(), 1u);
   BOOST_CHECK_EQUAL(table.remove_bonds_of(7), 1u);
   BOOST_CHECK(table.empty());
@@ -305,13 +305,13 @@ BOOST_AUTO_TEST_CASE(malformed_input) {
   check_unchanged({2, 0, 2, 1, 2, 0, 2, 2, 3}); // second bond not of pid
 }
 
-BOOST_AUTO_TEST_CASE(remove_after_erase_and_readd) {
-  /* particle 2 is erased (e.g. it left the rank) and comes back with a new
+BOOST_AUTO_TEST_CASE(remove_after_forget_and_readd) {
+  /* particle 2 is forgotten (e.g. it left the rank) and comes back with a new
    * bond: the bond (1, 2) it no longer lists can still be removed */
   BondTable table;
   add(table, 0, {1, 2}, {1, 2});
   add(table, 0, {2, 3}, {2, 3});
-  table.erase(2);
+  table.forget_particle(2);
   add(table, 1, {2, 3}, {2, 3});
   BOOST_CHECK(remove(table, 0, {1, 2}));
   BOOST_CHECK(table.view(1).empty());
@@ -332,10 +332,10 @@ BOOST_AUTO_TEST_CASE(compaction) {
       BOOST_CHECK(remove(table, 0, {i, i + 1}));
     }
   }
-  BOOST_CHECK(table.is_wasteful());
+  BOOST_CHECK(table.should_compact());
   auto const before = as_tuples(table.view(10));
   table.compact();
-  BOOST_CHECK(not table.is_wasteful());
+  BOOST_CHECK(not table.should_compact());
   BOOST_CHECK_EQUAL(table.rows().size(), table.size());
   BOOST_CHECK_EQUAL(table.size(), static_cast<std::size_t>(n / 10));
   /* the bonds are still found from every participant */

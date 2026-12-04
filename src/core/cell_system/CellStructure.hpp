@@ -591,14 +591,14 @@ public:
   }
 #ifdef ESPRESSO_COLLISION_DETECTION
   /** @brief Forget the bonds registered with @ref add_new_bond() since
-   *  the last @ref rebuild_bond_list(). */
-  void clear_new_bonds();
+   *  the last @ref merge_new_bonds(). */
+  void discard_new_bonds();
   /** @brief Register a bond between particles known on this rank for the
    *  flat bond lists (@ref LocalBondState), without rebuilding them. The
-   *  bond is evaluated once it is stored by @ref rebuild_bond_list(). */
+   *  bond is evaluated once it is stored by @ref merge_new_bonds(). */
   void add_new_bond(int bond_id, std::vector<int> const &particle_ids);
   /** @brief Store the bonds added with @ref add_new_bond(). */
-  void rebuild_bond_list();
+  void merge_new_bonds();
 #endif // ESPRESSO_COLLISION_DETECTION
 
   /**
@@ -983,7 +983,7 @@ public:
   auto &bond_state() { return *m_bond_state; }
   auto const &bond_state() const { return *m_bond_state; }
   void clear_local_properties();
-  void clear_bond_properties();
+  void reset_local_bond_lists();
 
   [[nodiscard]] auto is_verlet_list_cabana_rebuild_needed() const {
     return m_rebuild_verlet_list_cabana;

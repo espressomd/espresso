@@ -941,9 +941,9 @@ int System::System::integrate(int n_steps, int reuse_forces) {
 #endif
 
 #ifdef ESPRESSO_COLLISION_DETECTION
-      cell_structure->clear_new_bonds();
+      cell_structure->discard_new_bonds();
       collision_detection->handle_collisions();
-      cell_structure->rebuild_bond_list();
+      cell_structure->merge_new_bonds();
 #endif
       bond_breakage->process_queue(*this);
     }

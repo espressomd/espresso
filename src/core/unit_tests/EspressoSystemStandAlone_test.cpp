@@ -661,13 +661,13 @@ BOOST_FIXTURE_TEST_CASE(espresso_system_stand_alone, ParticleFactory) {
     add_new_bonds();
     check_new(n_new_pairs, n_new_angles, n_new_dihes);
     check_counts(init_n_pairs, init_n_angles, init_n_dihes);
-    cs.clear_new_bonds();
+    cs.discard_new_bonds();
     check_new(0, 0, 0);
-    cs.rebuild_bond_list();
+    cs.merge_new_bonds();
     check_counts(init_n_pairs, init_n_angles, init_n_dihes);
     // merged bonds are appended to the lists
     add_new_bonds();
-    cs.rebuild_bond_list();
+    cs.merge_new_bonds();
     check_new(0, 0, 0);
     check_counts(init_n_pairs + n_new_pairs, init_n_angles + n_new_angles,
                  init_n_dihes + n_new_dihes);

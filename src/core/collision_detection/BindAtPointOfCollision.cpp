@@ -87,12 +87,12 @@ void BindAtPointOfCollision::handle_collisions(
   auto const min_global_cut = system.get_min_global_cut();
   auto const &box_geo = *system.box_geo;
 
-  // Bind the particle centers. This also gathers the global collision
-  // queue, because a collision across node boundaries may be queued on
-  // only one of the nodes, while the other node might still have to change
-  // particle properties on its non-ghost particle
+  // A collision across node boundaries may be queued on only one of the
+  // nodes, while the other node might still have to change particle
+  // properties on its non-ghost particle
   auto const global_collision_queue =
-      add_bind_centers(local_collision_queue, system, bond_centers);
+      make_global_collision_queue(local_collision_queue);
+  add_bind_centers(global_collision_queue, system, bond_centers);
 
   // Synchronize max_seen_part
   auto const global_max_seen_particle = boost::mpi::all_reduce(

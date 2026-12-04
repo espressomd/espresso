@@ -206,7 +206,7 @@ BOOST_FIXTURE_TEST_CASE(add_and_remove, RemoveAllParticles) {
   /* a participant that no longer lists the bond is detected */
   ::add_bond(system, pair_bond_id, {1, 2});
   if (local(2)) {
-    system.cell_structure->bond_table().erase(2);
+    system.cell_structure->bond_table().forget_particle(2);
   }
   BOOST_CHECK(not ::is_bond_storage_consistent(system));
 }
