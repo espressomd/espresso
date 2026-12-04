@@ -330,10 +330,17 @@ void RegularDecomposition::resort_local_parallel(
 
   /* Step 3a: count the arrivals per target cell, and move the particles
    * that left the local domain to the displaced list.
-   * arrivals_begin has one entry per cell in @c cells plus one. The count
-   * for cells[j] goes into entry j + 1, so that the prefix sum in step 3b
-   * turns the entries into start offsets. */
-  std::vector<std::size_t> arrivals_begin(cells.size() + 1u, 0u);
+   *
+   * arrival_offsets has one entry per cell in @c cells plus one, and is
+   * used in two stages:
+   * - until step 3b, entry j + 1 holds the number of particles arriving
+   *   in cells[j]; entry 0 stays 0;
+   * - after step 3b, entry j holds the position of the first arrival of
+   *   cells[j] in @c arriving_particles, and the last entry holds the total
+   *   number of arrivals.
+   * The arrivals of cells[j] are then arriving_particles[arrival_offsets[j]]
+   * up to, but excluding, arriving_particles[arrival_offsets[j + 1]]. */
+  std::vector<std::size_t> arrival_offsets(cells.size() + 1u, 0u);
   for (auto const ci : cells_with_movers) {
     diff.emplace_back(ModifiedList{cells_span[ci]->particles()});
     for (auto &[target, p] : outgoing[ci]) {
@@ -341,33 +348,31 @@ void RegularDecomposition::resort_local_parallel(
         diff.emplace_back(RemovedParticle{p.id()});
         displaced.insert(std::move(p));
       } else { // count as arriving on local cell with index target
-        ++arrivals_begin[cell_index(target) + 1u];
+        ++arrival_offsets[cell_index(target) + 1u];
       }
     }
   }
 
-  /* Step 3b: convert counts of arrriving particles per cell into offsets by
-   * means of a prefix sum over the counts. Afterwards, the arrivals of cells[j]
-   * occupy arrivals[arrivals_begin[j]] up to, but excluding,
-   * arrivals[arrivals_begin[j + 1]]. The last entry is the total number
-   * of arrivals. */
-  std::partial_sum(arrivals_begin.begin(), arrivals_begin.end(),
-                   arrivals_begin.begin());
+  /* Step 3b: turn the counts into offsets with a prefix sum. Storing the
+   * count of cells[j] in entry j + 1 makes the inclusive sum yield the
+   * start of each range directly. */
+  std::partial_sum(arrival_offsets.begin(), arrival_offsets.end(),
+                   arrival_offsets.begin());
 
   /* Step 3c: write a pointer to each arriving particle into the range of
    * its target cell. Visiting the source cells in index order keeps the
    * sort stable: within a range, the arrivals are in (source cell, removal)
    * order, independent of the number of threads.
-   * arrivals: pointers to the particles in the outgoing lists, grouped by
-   * target cell.
+   * arriving_particles: pointers into the outgoing lists, grouped by
+   * target cell according to arrival_offsets.
    * next[j]: next free slot in the range of cells[j]. */
-  std::vector<Particle *> arrivals(arrivals_begin.back());
+  std::vector<Particle *> arriving_particles(arrival_offsets.back());
   {
-    auto next = arrivals_begin;
+    auto next = arrival_offsets;
     for (auto const ci : cells_with_movers) {
       for (auto &[target, p] : outgoing[ci]) {
         if (target != nullptr) {
-          arrivals[next[cell_index(target)]++] = &p;
+          arriving_particles[next[cell_index(target)]++] = &p;
         }
       }
     }
@@ -377,7 +382,7 @@ void RegularDecomposition::resort_local_parallel(
    * target_cells: positions in @c cells, the iteration range of step 4. */
   std::vector<std::size_t> target_cells;
   for (std::size_t j = 0; j < cells.size(); ++j) {
-    if (arrivals_begin[j + 1u] != arrivals_begin[j]) {
+    if (arrival_offsets[j + 1u] != arrival_offsets[j]) {
       target_cells.push_back(j);
     }
   }
@@ -391,8 +396,8 @@ void RegularDecomposition::resort_local_parallel(
       [&](std::size_t const k) {
         auto const j = target_cells[k];
         auto &parts = cells[j].particles();
-        for (auto l = arrivals_begin[j]; l < arrivals_begin[j + 1u]; ++l) {
-          parts.insert(std::move(*arrivals[l]));
+        for (auto l = arrival_offsets[j]; l < arrival_offsets[j + 1u]; ++l) {
+          parts.insert(std::move(*arriving_particles[l]));
         }
       });
   exec_space().fence();
