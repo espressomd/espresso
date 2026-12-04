@@ -24,7 +24,6 @@
 #include "PartCfg.hpp"
 #include "bonds.hpp"
 #include "errorhandling.hpp"
-#include "pair_criteria/BondCriterion.hpp"
 #include "particle_node.hpp"
 
 #include <utils/for_each_pair.hpp>
@@ -43,6 +42,17 @@ void ClusterStructure::clear() {
   m_cluster_identities.clear();
 }
 
+namespace {
+/** @brief Ids of the particles of a configuration. */
+std::vector<int> particle_ids(PartCfg &partCfg) {
+  std::vector<int> pids;
+  for (auto const &p : partCfg) {
+    pids.push_back(p.id());
+  }
+  return pids;
+}
+} // namespace
+
 // Analyze the cluster structure of the given particles
 void ClusterStructure::run_for_all_pairs() {
   // clear data structs
@@ -52,14 +62,8 @@ void ClusterStructure::run_for_all_pairs() {
   auto const box_geo_handle = get_box_geo();
   auto const &box_geo = *box_geo_handle;
   PartCfg partCfg{box_geo};
-  if (dynamic_cast<PairCriteria::BondCriterion const *>(
-          m_pair_criterion.get())) {
-    // fetch the bonds of all particles at once, not pair by pair
-    std::vector<int> pids;
-    for (auto const &p : partCfg) {
-      pids.push_back(p.id());
-    }
-    prefetch_owned_bonds(pids);
+  if (m_pair_criterion) { // a missing criterion is reported by add_pair()
+    m_pair_criterion->prepare(particle_ids(partCfg));
   }
   Utils::for_each_pair(partCfg, [this](Particle const &p1, Particle const &p2) {
     this->add_pair(p1, p2);
@@ -73,11 +77,7 @@ void ClusterStructure::run_for_bonded_particles() {
   auto const &box_geo = *box_geo_handle;
   PartCfg partCfg{box_geo};
   // the bonds reside on the ranks of the particles: fetch them at once
-  std::vector<int> pids;
-  for (auto const &p : partCfg) {
-    pids.push_back(p.id());
-  }
-  prefetch_owned_bonds(pids);
+  prefetch_owned_bonds(particle_ids(partCfg));
   for (const auto &p : partCfg) {
     // owned bonds: every pair bond is added once
     for (auto const &[bond_id, ids] : get_owned_bonds(p.id())) {

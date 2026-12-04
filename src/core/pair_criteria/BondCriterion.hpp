@@ -23,6 +23,8 @@
 
 #include "bonds.hpp"
 
+#include <vector>
+
 namespace PairCriteria {
 /**
  * @brief True if a bond of given type exists between two particles.
@@ -30,6 +32,10 @@ namespace PairCriteria {
  */
 class BondCriterion : public PairCriterion {
 public:
+  /** @brief Fetch the bonds of all particles at once, not pair by pair. */
+  void prepare(std::vector<int> const &pids) const override {
+    prefetch_owned_bonds(pids);
+  }
   bool decide(Particle const &p1, Particle const &p2) const override {
     auto const connects = [this](int owner_id, int partner_id) {
       for (auto const &[bond_id, ids] : get_owned_bonds(owner_id)) {
