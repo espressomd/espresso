@@ -21,6 +21,7 @@
 #define BOOST_TEST_DYN_LINK
 #include <boost/test/unit_test.hpp>
 
+#include "BondMigration.hpp"
 #include "BondTable.hpp"
 
 #include <cstddef>
@@ -318,6 +319,26 @@ BOOST_AUTO_TEST_CASE(remove_after_forget_and_readd) {
   BOOST_CHECK((as_tuples(table.view(2)) == std::vector<Tuple>{{1, {2, 3}}}));
   BOOST_CHECK((as_tuples(table.view(3)) ==
                std::vector<Tuple>{{0, {2, 3}}, {1, {2, 3}}}));
+}
+
+BOOST_AUTO_TEST_CASE(migration) {
+  /* particle 2 moves from rank A to rank B, where particle 3 resides */
+  BondTable rank_a, rank_b;
+  add(rank_a, 0, {1, 2}, {1, 2});
+  add(rank_a, 1, {2, 3}, {2});
+  add(rank_b, 1, {2, 3}, {3});
+  std::vector<int> buffer;
+  BondMigration{rank_a}.pack(2, buffer);
+  /* the bonds of particle 1 stay on rank A */
+  BOOST_CHECK(rank_a.view(2).empty());
+  BOOST_CHECK((as_tuples(rank_a.view(1)) == std::vector<Tuple>{{0, {1, 2}}}));
+  auto const rest = BondMigration{rank_b}.unpack(2, buffer);
+  BOOST_CHECK(rest.empty());
+  /* the bond (2, 3) is not duplicated on rank B; the bonds of particle 2
+   * keep the order in which they were sent */
+  BOOST_CHECK((as_tuples(rank_b.view(2)) ==
+               std::vector<Tuple>{{0, {1, 2}}, {1, {2, 3}}}));
+  BOOST_CHECK_EQUAL(rank_b.size(), 2u);
 }
 
 BOOST_AUTO_TEST_CASE(compaction) {

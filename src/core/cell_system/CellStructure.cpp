@@ -26,6 +26,7 @@
 #include "cell_system/ParticleDecomposition.hpp"
 #include "cell_system/RegularDecomposition.hpp"
 
+#include "BondMigration.hpp"
 #include "BoxGeometry.hpp"
 #include "LocalBondState.hpp"
 #include "LocalBox.hpp"
@@ -645,16 +646,7 @@ void CellStructure::resort_particles(bool global_flag) {
   std::vector<ParticleChange> diff;
 
   // the bonds of the particles moving to another rank travel with them
-  struct BondMigration final : public ParticleMigration {
-    BondTable &bond_table;
-    explicit BondMigration(BondTable &table) : bond_table{table} {}
-    void pack(int pid, std::vector<int> &buffer) override {
-      bond_table.extract(pid, buffer);
-    }
-    std::span<const int> unpack(int pid, std::span<const int> buffer) override {
-      return bond_table.insert(pid, buffer);
-    }
-  } bond_migration{m_bond_table};
+  BondMigration bond_migration{m_bond_table};
   m_decomposition->resort(global_flag, diff, bond_migration);
 
   for (auto d : diff) {
