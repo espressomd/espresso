@@ -990,15 +990,12 @@ public:
   }
 
   /**
-   * @brief Build the flat bond lists (@ref LocalBondState) from the bonds
-   * owned by the particles of this rank, as indices into the unique
-   * particles, ordered by the index of the owner. Bonds whose partners are
-   * not known on this rank are reported and not stored. Requires the index
-   * of every unique particle (@ref get_id_to_index()).
+   * @brief Build the flat bond lists, see @ref LocalBondState::build().
+   * Requires the index of every unique particle (@ref get_id_to_index()).
    */
   void build_local_bond_lists();
 
-  /** @brief Bonds of the particles residing on this rank. */
+  /** @brief Every bond with at least one participant on this rank. */
   BondTable &bond_table() { return m_bond_table; }
   BondTable const &bond_table() const { return m_bond_table; }
 

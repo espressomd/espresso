@@ -98,6 +98,8 @@ private:
 #endif // ESPRESSO_COLLISION_DETECTION
 };
 
+class BondTable;
+
 /**
  * @brief Flat lists of the bonds evaluated on this MPI rank, by number of
  * particles.
@@ -105,34 +107,28 @@ private:
 struct LocalBondState {
   using execution_space = LocalBondList<2>::execution_space;
   using IdToIndex = LocalBondList<2>::IdToIndex;
-  using CountsType =
-      Kokkos::View<int *[3], Kokkos::LayoutRight, execution_space>;
 
   LocalBondList<2> pairs;
   LocalBondList<3> angles;
   LocalBondList<4> dihedrals;
 
-  /**
-   * @brief Scratch space to fill the lists in parallel: per particle, the
-   * number and then the first entry of the bonds it owns in each list.
-   */
-  CountsType counts;
-  /** @brief Scratch space: per particle, the next free entry in each list. */
-  CountsType cursors;
-  /**
-   * @brief Scratch space: per row of the bond table, the index of the owner
-   * and the list of the bond (number of particles minus 2), or
-   * @ref not_evaluated if the bond is not evaluated on this rank.
-   */
-  std::vector<int> row_owner;
-  std::vector<std::uint8_t> row_kind;
-  static constexpr std::uint8_t not_evaluated = 255u;
-  /** @brief Scratch space: per list entry, the row of the bond table. */
-  std::array<std::vector<std::uint32_t>, 3> entry_row;
-
   bool empty() const {
     return pairs.count == 0 and angles.count == 0 and dihedrals.count == 0;
   }
+
+  /**
+   * @brief Fill the lists from the bonds owned by the particles of this
+   * rank, as indices into the unique particles, ordered by the index of the
+   * owner and then by row of the bond table. Bonds whose partners are not
+   * known on this rank are reported (bond_resolution_error()) and not
+   * stored.
+   *
+   * @param bond_table   Bonds of this rank.
+   * @param id_to_index  Index of every local and ghost particle, or -1.
+   * @param n_part       Number of unique particles.
+   */
+  void build(BondTable const &bond_table, IdToIndex const &id_to_index,
+             std::size_t n_part);
 
   /** @brief Empty the lists and release their memory. */
   void clear();
@@ -149,4 +145,39 @@ struct LocalBondState {
   /** @copydoc LocalBondList::merge_new_bonds */
   void merge_new_bonds();
 #endif // ESPRESSO_COLLISION_DETECTION
+
+private:
+  /** @brief Number of lists: pairs, angles, dihedrals. */
+  static constexpr std::size_t n_lists = 3u;
+  /** @brief Marks a row of the bond table not evaluated on this rank. */
+  static constexpr std::uint8_t not_evaluated = 255u;
+
+  using CountsType =
+      Kokkos::View<int *[n_lists], Kokkos::LayoutRight, execution_space>;
+
+  /** @name Scratch space of @ref build(), kept to reuse its memory. */
+  /**@{*/
+  /** @brief Per particle, the number and then the first entry of the bonds
+   *  it owns in each list. */
+  CountsType m_counts;
+  /** @brief Per particle, the next free entry in each list. */
+  CountsType m_cursors;
+  /** @brief Per row of the bond table, the index of the owner. */
+  std::vector<int> m_row_owner;
+  /** @brief Per row of the bond table, the list of the bond, or
+   *  @ref not_evaluated. */
+  std::vector<std::uint8_t> m_row_kind;
+  /** @brief Per list entry, the row of the bond table. */
+  std::array<std::vector<std::uint32_t>, n_lists> m_entry_row;
+  /**@}*/
+
+  void resize_lists(std::array<int, n_lists> const &n_entries);
+  void prepare_scratch(std::size_t n_rows, std::size_t n_part);
+  int classify_rows(BondTable const &bond_table, IdToIndex const &id_to_index,
+                    std::size_t n_part);
+  std::array<int, n_lists> compute_offsets(std::size_t n_part);
+  void fill_entries(BondTable const &bond_table, IdToIndex const &id_to_index);
+  void sort_entries(std::size_t n_part);
+  static void report_unresolved(BondTable const &bond_table,
+                                IdToIndex const &id_to_index);
 };
