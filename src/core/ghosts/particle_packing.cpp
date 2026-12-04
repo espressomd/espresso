@@ -269,8 +269,7 @@ std::size_t calc_transmit_size(BoxGeometry const &box_geo,
     }
     return sizes;
   }();
-  return (data_parts < table_size) ? table[data_parts]
-                                       : compute(data_parts);
+  return (data_parts < table_size) ? table[data_parts] : compute(data_parts);
 }
 
 std::size_t calc_transmit_size(std::span<ParticleList *const> cells,
