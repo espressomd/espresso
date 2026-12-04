@@ -43,6 +43,7 @@
 #include <boost/mpi/collectives.hpp>
 #include <boost/mpi/operations.hpp>
 
+#include <array>
 #include <cassert>
 #include <stdexcept>
 #include <utility>
@@ -86,13 +87,12 @@ void BindAtPointOfCollision::handle_collisions(
   auto const min_global_cut = system.get_min_global_cut();
   auto const &box_geo = *system.box_geo;
 
-  add_bind_centers(local_collision_queue, system, bond_centers);
-
-  // Gather the global collision queue, because only one node has a collision
-  // across node boundaries in its queue.
-  // The other node might still have to change particle properties on its
-  // non-ghost particle
-  auto global_collision_queue = gather_collision_queue(local_collision_queue);
+  // A collision across node boundaries may be queued on only one of the
+  // nodes, while the other node might still have to change particle
+  // properties on its non-ghost particle
+  auto const global_collision_queue =
+      make_global_collision_queue(local_collision_queue);
+  add_bind_centers(global_collision_queue, system, bond_centers);
 
   // Synchronize max_seen_part
   auto const global_max_seen_particle = boost::mpi::all_reduce(
@@ -100,6 +100,26 @@ void BindAtPointOfCollision::handle_collisions(
       boost::mpi::maximum<int>());
 
   int current_vs_pid = global_max_seen_particle + 1;
+
+  // Bond the virtual sites of a collision, i.e. the last two particles
+  // created. Every rank walks the same global queue and counts the virtual
+  // sites the same way, so all ranks create the same bonds, and every rank
+  // keeps the bonds that involve its particles: no synchronization needed.
+  auto const n_partners = number_of_partners(*system.bonded_ias->at(bond_vs));
+  auto const bind_virtual_sites = [&](int pid1, int pid2) {
+    auto const vs1 = current_vs_pid - 2;
+    auto const vs2 = current_vs_pid - 1;
+    if (n_partners == 1) {
+      // Bond between the virtual particles
+      ::add_bond(system, bond_vs, std::array<int, 2>{{vs2, vs1}});
+    }
+    if (n_partners == 2) {
+      // An angle bond on each virtual site, connecting it to both base
+      // particles
+      ::add_bond(system, bond_vs, std::array<int, 3>{{vs2, pid1, pid2}});
+      ::add_bond(system, bond_vs, std::array<int, 3>{{vs1, pid1, pid2}});
+    }
+  };
 
   // Iterate over global collision queue
   for (auto const &[pid1, pid2] : global_collision_queue) {
@@ -118,6 +138,7 @@ void BindAtPointOfCollision::handle_collisions(
     if (((!p1 or p1->is_ghost()) and (!p2 or p2->is_ghost())) or !p1 or !p2) {
       // Increase local counters
       current_vs_pid += 2;
+      bind_virtual_sites(pid1, pid2);
       continue;
     }
     // We consider the pair because one particle is local to the node and
@@ -158,24 +179,7 @@ void BindAtPointOfCollision::handle_collisions(
     // Increment counter
     current_vs_pid++;
 
-    // Create bonds
-    auto const n_partners = number_of_partners(*system.bonded_ias->at(bond_vs));
-    if (n_partners == 1) {
-      // Create bond between the virtual particles
-      const int bondG[] = {current_vs_pid - 2};
-      // Only add bond if vs was created on this node
-      if (auto p = cell_structure.get_local_particle(current_vs_pid - 1))
-        p->bonds().insert({bond_vs, bondG});
-    }
-    if (n_partners == 2) {
-      // Create 1st bond between the virtual particles
-      const int bondG[] = {pid1, pid2};
-      // Only add bond if vs was created on this node
-      if (auto p = cell_structure.get_local_particle(current_vs_pid - 1))
-        p->bonds().insert({bond_vs, bondG});
-      if (auto p = cell_structure.get_local_particle(current_vs_pid - 2))
-        p->bonds().insert({bond_vs, bondG});
-    }
+    bind_virtual_sites(pid1, pid2);
   } // Loop over all collisions in the queue
 
 #ifdef ESPRESSO_ADDITIONAL_CHECKS
@@ -187,7 +191,7 @@ void BindAtPointOfCollision::handle_collisions(
   if (not global_collision_queue.empty()) {
     cell_structure.set_resort_particles(Cells::RESORT_GLOBAL);
     cell_structure.update_ghosts_and_resort_particle(
-        Cells::DATA_PART_PROPERTIES | Cells::DATA_PART_BONDS);
+        Cells::DATA_PART_PROPERTIES);
     system.update_used_propagations();
   }
 }

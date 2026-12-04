@@ -27,8 +27,10 @@
 #include "script_interface/interactions/BondedInteractions.hpp"
 #include "script_interface/system/System.hpp"
 
+#include "core/BondTable.hpp"
 #include "core/BoxGeometry.hpp"
 #include "core/PropagationMode.hpp"
+#include "core/bond_queries.hpp"
 #include "core/bonded_interactions/bonded_interaction_data.hpp"
 #include "core/bonds.hpp"
 #include "core/cell_system/CellStructure.hpp"
@@ -42,6 +44,7 @@
 #include "core/virtual_sites/com.hpp"
 
 #include <utils/Vector.hpp>
+#include <utils/mpi/gather_buffer.hpp>
 #include <utils/mpi/reduce_optional.hpp>
 
 #include <boost/format.hpp>
@@ -50,13 +53,16 @@
 #include <boost/mpi/communicator.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -207,6 +213,19 @@ void ParticleHandle::set_exclusions(Variant const &value) {
   });
 }
 #endif // ESPRESSO_EXCLUSIONS
+
+/**
+ * @brief Delete the bonds owned by this particle.
+ *
+ * Bonds this particle participates in but that are owned by other
+ * particles are left untouched. The rank of the particle shares its owned
+ * bonds with all ranks, so that @ref ::remove_bond() also removes them on
+ * the ranks of the partners. Collective.
+ */
+void ParticleHandle::delete_owned_bonds() const {
+  ::remove_owned_bonds(*get_system(), std::array<int, 1>{{m_pid}});
+  get_system()->on_particle_change();
+}
 
 ParticleHandle::ParticleHandle() {
   /* Warning: the order of particle property setters matters! Some properties
@@ -588,19 +607,15 @@ Variant ParticleHandle::do_call_method(std::string const &name,
 
     // Set bonds
     if (params.contains("bonds_ids")) {
-      // Remove old bonds
-      set_particle_property([&](Particle &p) { p.bonds().clear(); });
-      // Add new bonds
       auto const bonds_ids = get_value<std::vector<int>>(params, "bonds_ids");
       auto const bonds_partner_ids =
           get_value<std::vector<std::vector<int>>>(params, "bonds_parts");
-      for (std::size_t i = 0; i < bonds_ids.size(); i += 1) {
-        std::vector<int> particle_ids = {m_pid};
-        std::ranges::copy(bonds_partner_ids[i],
-                          std::back_inserter(particle_ids));
-        ::add_bond(*get_system(), bonds_ids[i], particle_ids);
-        get_system()->on_particle_change();
-      }
+      context()->parallel_try_catch([&]() {
+        ::replace_owned_bonds(*get_system(), std::array<int, 1>{{m_pid}},
+                              std::span(&bonds_ids, 1),
+                              std::span(&bonds_partner_ids, 1));
+      });
+      get_system()->on_particle_change();
     }
 #ifdef ESPRESSO_EXCLUSIONS
     // set exclusions
@@ -617,17 +632,19 @@ Variant ParticleHandle::do_call_method(std::string const &name,
     return get_bonded_ias()->call_method("get_bond", params);
   }
   if (name == "get_bonds_view") {
+    // Only the bonds this particle owns are exposed to Python.
+    auto const pids = std::array<int, 1>{{m_pid}};
+    auto const gathered =
+        ::gather_owned_bonds(*get_system(), pids, context()->get_comm());
     if (not context()->is_head_node()) {
       return {};
     }
-    auto const bond_list = get_particle_data(m_pid).bonds();
+    // one entry per bond: the bond id, then the partners
+    auto bonds_of = ::decode_owned_bonds(gathered);
     std::vector<std::vector<Variant>> bonds_flat;
-    for (auto const &&bond_view : bond_list) {
-      std::vector<Variant> bond_flat;
-      bond_flat.emplace_back(bond_view.bond_id());
-      for (auto const pid : bond_view.partner_ids()) {
-        bond_flat.emplace_back(pid);
-      }
+    for (auto const &bond : bonds_of[m_pid]) {
+      std::vector<Variant> bond_flat{bond.bond_id()};
+      std::ranges::copy(bond.partner_ids(), std::back_inserter(bond_flat));
       bonds_flat.emplace_back(std::move(bond_flat));
     }
     return make_vector_of_variants(bonds_flat);
@@ -637,22 +654,21 @@ Variant ParticleHandle::do_call_method(std::string const &name,
     auto const partner_ids = get_value<std::vector<int>>(params, "part_id");
     std::vector<int> particle_ids = {m_pid};
     std::ranges::copy(partner_ids, std::back_inserter(particle_ids));
+    context()->parallel_try_catch([&]() {
+      ::check_bond_shape(*get_system(), bond_id, particle_ids);
+      ::check_particles_exist(*get_system(), particle_ids);
+    });
     ::add_bond(*get_system(), bond_id, particle_ids);
     get_system()->on_particle_change();
   } else if (name == "del_bond") {
-    set_particle_property([&params](Particle &p) {
-      auto const bond_id = get_value<int>(params, "bond_id");
-      auto const part_id = get_value<std::vector<int>>(params, "part_id");
-      auto const bond_view =
-          BondView(bond_id, {part_id.data(), part_id.size()});
-      auto &bond_list = p.bonds();
-      auto it = std::find(bond_list.begin(), bond_list.end(), bond_view);
-      if (it != bond_list.end()) {
-        bond_list.erase(it);
-      }
-    });
+    auto const bond_id = get_value<int>(params, "bond_id");
+    auto const partner_ids = get_value<std::vector<int>>(params, "part_id");
+    std::vector<int> particle_ids = {m_pid};
+    std::ranges::copy(partner_ids, std::back_inserter(particle_ids));
+    ::remove_bond(*get_system(), bond_id, particle_ids);
+    get_system()->on_particle_change();
   } else if (name == "delete_all_bonds") {
-    set_particle_property([&](Particle &p) { p.bonds().clear(); });
+    delete_owned_bonds();
   } else if (name == "is_valid_bond_id") {
     auto const bond_id = get_value<int>(params, "bond_id");
     return get_system()->bonded_ias->get_zero_based_type(bond_id) != 0;

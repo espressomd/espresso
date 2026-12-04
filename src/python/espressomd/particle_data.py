@@ -21,12 +21,100 @@ import numpy as np
 import collections
 import itertools
 import functools
-from .interactions import BondedInteraction
+import warnings
+from .interactions import BondedInteraction, _add_bonds
 from .utils import nesting_level, array_locked, is_valid_type
 from .utils import check_type_or_throw_except
 from .code_features import assert_features, has_features
 from .script_interface import script_interface_register, ScriptInterfaceHelper, fast_tiling
 from .propagation import Propagation
+
+
+#: Number of partners of the bonds, by bond class. It only depends on the
+#: kind of bond, so it is queried once per class.
+_num_partners_by_class = {}
+
+
+def _get_num_partners(bond):
+    bond_class = type(bond)
+    if bond_class not in _num_partners_by_class:
+        _num_partners_by_class[bond_class] = bond.call_method(
+            "get_num_partners")
+    return _num_partners_by_class[bond_class]
+
+
+class _BondLookup:
+    """
+    Look up bonded interactions by id through ``call_method``, of a
+    particle handle or slice, fetching each id only once.
+    """
+
+    def __init__(self, call_method):
+        self._call_method = call_method
+        self._bonds = {}
+
+    def __call__(self, bond_id):
+        bond = self._bonds.get(bond_id)
+        if bond is None:
+            bond = self._call_method("get_bond_by_id", bond_id=bond_id)
+            bond._bond_id = bond_id
+            self._bonds[bond_id] = bond
+        return bond
+
+
+def _normalize_bond(bond, get_bond):
+    """
+    Normalize a bond, i.e. replace a bond id by the bond object and particle
+    handles by particle ids, and check its format. The checks that need the
+    particle data are done by the core when the bond is added.
+
+    Parameters
+    ----------
+    bond : :obj:`tuple`
+        Bond type or numerical bond id, then the partners.
+    get_bond : callable
+        Look up a bonded interaction by id, see :class:`_BondLookup`.
+
+    """
+    # Has it []-access
+    if not hasattr(bond, "__getitem__"):
+        raise ValueError(
+            "Bond needs to be a tuple or list containing bond type and partners.")
+
+    bond = list(bond)
+    # Bond type or numerical bond id
+    if is_valid_type(bond[0], int):
+        bond[0] = get_bond(bond[0])
+    elif not isinstance(bond[0], BondedInteraction):
+        raise Exception(
+            f"1st element of Bond has to be of type BondedInteraction or int, got {type(bond[0])}")
+    # Check the bond is in the list of active bonded interactions
+    if bond[0]._bond_id == -1:
+        raise Exception(
+            "The bonded interaction has not yet been added to the list of active bonds in ESPResSo")
+    # Number of partners
+    expected_num_partners = _get_num_partners(bond[0])
+    if len(bond) - 1 != expected_num_partners:
+        raise ValueError(
+            f"Bond {bond[0]} needs {expected_num_partners} partners")
+    # Type check on partners
+    for i in range(1, len(bond)):
+        if isinstance(bond[i], ParticleHandle):
+            # Put the particle id instead of the particle handle
+            bond[i] = bond[i].id
+        elif not is_valid_type(bond[i], int):
+            raise ValueError(
+                "Bond partners have to be of type integer or ParticleHandle.")
+    return tuple(bond)
+
+
+def _check_bond_partners(p_id, partners):
+    if p_id in partners:
+        raise Exception(
+            f"Bond partners {partners} include the particle {p_id} itself")
+    if len(set(partners)) != len(partners):
+        raise Exception(
+            f"Cannot add duplicate bond partners {partners} to particle {p_id}")
 
 
 @script_interface_register
@@ -363,7 +451,6 @@ class ParticleHandle(ScriptInterfaceHelper):
 
         See Also
         ----------
-        delete_bond : Delete an unverified bond held by the particle.
         bonds : ``Particle`` property containing a list of all current bonds held by ``Particle``.
 
     is_virtual()
@@ -493,8 +580,13 @@ class ParticleHandle(ScriptInterfaceHelper):
     @property
     def bonds(self):
         """
-        The bonds stored by this particle. Note that bonds are only stored by
-        one partner. You need to define a bonded interaction.
+        The bonds whose first particle is this particle. A bond is listed
+        only for the first of the particles it was created with, e.g. a bond
+        created with ``system.bonds[bond].add((p1, p2))`` is listed for
+        ``p1`` but not for ``p2``. The bond information is not stored in the
+        particle: it is looked up in the bonds of the system. Bonds set
+        through this property must already be added to
+        ``system.bonded_inter``; ``system.bonds[bond]`` adds it if needed.
 
         A bond tuple is specified as a bond identifier associated with
         a particle ``(bond_ID, (*part_ID,))``. A single particle may contain
@@ -507,34 +599,39 @@ class ParticleHandle(ScriptInterfaceHelper):
 
         See Also
         --------
-        espressomd.particle_data.ParticleHandle.add_bond : Method to add bonds to a ``Particle``
-        espressomd.particle_data.ParticleHandle.delete_bond : Method to remove bonds from a ``Particle``
+        espressomd.interactions.BondCollection.add : Method to add bonds to a ``Particle``
+        espressomd.interactions.BondCollection.remove : Method to remove bonds from a ``Particle``
 
         """
-        bonds = []
-        for bond_id, *partner_ids in self.call_method("get_bonds_view"):
-            bond = self.call_method("get_bond_by_id", bond_id=bond_id)
-            bond._bond_id = bond_id
-            bonds.append((bond, *partner_ids))
-
-        return tuple(bonds)
+        get_bond = _BondLookup(self.call_method)
+        return tuple((get_bond(bond_id), *partner_ids) for bond_id, *partner_ids
+                     in self.call_method("get_bonds_view"))
 
     @bonds.setter
     def bonds(self, bonds):
         # Assigning to the bond property means replacing the existing value
         # i.e., we delete all existing bonds
-        self.delete_all_bonds()
+        if not bonds:
+            self.delete_all_bonds()
+            return
 
-        if bonds:
-            nlvl = nesting_level(bonds)
-            if nlvl == 1:
-                self.add_bond(bonds)
-            elif nlvl == 2:
-                for bond in bonds:
-                    self.add_bond(bond)
-            else:
-                raise ValueError(
-                    "Bonds have to specified as lists of tuples/lists or a single list.")
+        nlvl = nesting_level(bonds)
+        if nlvl == 1:
+            bonds = [bonds]
+        elif nlvl != 2:
+            raise ValueError(
+                "Bonds have to specified as lists of tuples/lists or a single list.")
+        # validate the new bonds before the existing ones are deleted
+        new_bonds = []
+        get_bond = _BondLookup(self.call_method)
+        for bond in bonds:
+            _bond = _normalize_bond(bond, get_bond)
+            if _bond in new_bonds:
+                raise RuntimeError(
+                    f"Bond {_bond} already exists on particle {self.id}")
+            new_bonds.append(_bond)
+        # the existing bonds are only replaced if all particles exist
+        self.update({"bonds": new_bonds})
 
     @property
     def exclusions(self):
@@ -626,12 +723,7 @@ class ParticleHandle(ScriptInterfaceHelper):
         self.call_method("vs_com_relate_to", molid=rel_to)
 
     def _bond_sanity_checks(self, bond):
-        if self.id in bond[1:]:
-            raise Exception(
-                f"Bond partners {bond[1:]} include the particle {self.id} itself")
-        if len(set(bond[1:])) is not len(bond[1:]):
-            raise Exception(
-                f"Cannot add duplicate bond partners {bond[1:]} to particle {self.id}")
+        _check_bond_partners(self.id, bond[1:])
 
     def add_verified_bond(self, bond):
         """
@@ -639,7 +731,6 @@ class ParticleHandle(ScriptInterfaceHelper):
 
         See Also
         --------
-        add_bond : Add an unverified bond to the ``Particle``.
         bonds : ``Particle`` property containing a list of all current bonds held by ``Particle``.
 
         """
@@ -661,7 +752,6 @@ class ParticleHandle(ScriptInterfaceHelper):
 
         See Also
         --------
-        delete_bond : Delete an unverified bond held by the ``Particle``.
         bonds : ``Particle`` property containing a list of all current bonds held by ``Particle``.
 
         """
@@ -675,56 +765,39 @@ class ParticleHandle(ScriptInterfaceHelper):
 
         - If the bondtype is given as an object or a numerical id
         - If all partners are of type :obj:`int`
-        - If the number of partners satisfies the bond
-        - If the bond type used exists (is lower than ``n_bonded_ia``)
+        - If the bond type has been added to the active bonded interactions
         - If the number of bond partners fits the bond type
 
-        Throws an exception if any of these are not met.
+        Throws an exception if any of these are not met. A numerical bond
+        id is looked up in the core, which throws if no such bond exists.
 
         Normalize the bond, i.e. replace bond ids by bond objects and particle
         objects by particle ids.
 
         """
-        # Has it []-access
-        if not hasattr(bond, "__getitem__"):
-            raise ValueError(
-                "Bond needs to be a tuple or list containing bond type and partners.")
+        return _normalize_bond(bond, _BondLookup(self.call_method))
 
-        bond = list(bond)
-        # Bond type or numerical bond id
-        if is_valid_type(bond[0], int):
-            bond_id = bond[0]
-            bond[0] = self.call_method("get_bond_by_id", bond_id=bond_id)
-            bond[0]._bond_id = bond_id
-        elif not isinstance(bond[0], BondedInteraction):
-            raise Exception(
-                f"1st element of Bond has to be of type BondedInteraction or int, got {type(bond[0])}")
-        # Check the bond is in the list of active bonded interactions
-        if bond[0]._bond_id == -1:
-            raise Exception(
-                "The bonded interaction has not yet been added to the list of active bonds in ESPResSo")
-        # Validity of the numeric id
-        if not self.call_method("is_valid_bond_id", bond_id=bond[0]._bond_id):
-            raise ValueError(
-                f"The bond type {bond[0]._bond_id} does not exist.")
-        # Number of partners
-        expected_num_partners = bond[0].call_method("get_num_partners")
-        if len(bond) - 1 != expected_num_partners:
-            raise ValueError(
-                f"Bond {bond[0]} needs {expected_num_partners} partners")
-        # Type check on partners
-        for i in range(1, len(bond)):
-            if isinstance(bond[i], ParticleHandle):
-                # Put the particle id instead of the particle handle
-                bond[i] = bond[i].id
-            elif not is_valid_type(bond[i], int):
-                raise ValueError(
-                    "Bond partners have to be of type integer or ParticleHandle.")
-        return tuple(bond)
+    def _add_bond(self, bond):
+        # the core checks that the bond doesn't exist yet
+        _bond = self.normalize_and_check_bond_or_throw_exception(bond)
+        self._bond_sanity_checks(_bond)
+        _bond[0].call_method("add_bond", bond_id=_bond[0]._bond_id,
+                             part_id=[self.id, *_bond[1:]])
+
+    def _delete_bond(self, bond):
+        # the core checks that the bond exists
+        _bond = self.normalize_and_check_bond_or_throw_exception(bond)
+        _bond[0].call_method("remove_bond", bond_id=_bond[0]._bond_id,
+                             part_id=[self.id, *_bond[1:]])
 
     def add_bond(self, bond):
         """
         Add a single bond to the particle.
+
+        .. deprecated:: 5.0
+           Use ``system.bonds[bond].add((p1, p2, ...))`` instead, see
+           :meth:`espressomd.interactions.BondCollection.add`.
+           This method will be removed in ESPResSo 5.1.
 
         Parameters
         ----------
@@ -757,15 +830,20 @@ class ParticleHandle(ScriptInterfaceHelper):
         >>> p1.add_bond((0, p2))
 
         """
-        _bond = self.normalize_and_check_bond_or_throw_exception(bond)
-        if _bond in self.bonds:
-            raise RuntimeError(
-                f"Bond {_bond} already exists on particle {self.id}")
-        self.add_verified_bond(_bond)
+        warnings.warn(
+            "ParticleHandle.add_bond() is deprecated and will be removed in "
+            "ESPResSo 5.1; use system.bonds[bond].add((p1, p2, ...)) instead",
+            FutureWarning, stacklevel=2)
+        self._add_bond(bond)
 
     def delete_bond(self, bond):
         """
         Delete a single bond from the particle.
+
+        .. deprecated:: 5.0
+           Use ``system.bonds[bond].remove((p1, p2, ...))`` instead, see
+           :meth:`espressomd.interactions.BondCollection.remove`.
+           This method will be removed in ESPResSo 5.1.
 
         Parameters
         ----------
@@ -806,12 +884,11 @@ class ParticleHandle(ScriptInterfaceHelper):
         ((HarmonicBond(0): {'r_0': 1.0, 'k': 5.0, 'r_cut': 0.0}, 2),)
 
         """
-
-        _bond = self.normalize_and_check_bond_or_throw_exception(bond)
-        if _bond not in self.bonds:
-            raise RuntimeError(
-                f"Bond {_bond} doesn't exist on particle {self.id}")
-        self.delete_verified_bond(_bond)
+        warnings.warn(
+            "ParticleHandle.delete_bond() is deprecated and will be removed "
+            "in ESPResSo 5.1; use system.bonds[bond].remove((p1, p2, ...)) "
+            "instead", FutureWarning, stacklevel=2)
+        self._delete_bond(bond)
 
     def update(self, new_properties):
         """
@@ -851,8 +928,9 @@ class ParticleHandle(ScriptInterfaceHelper):
                     "Bonds have to specified as lists of tuples/lists or a single list")
             if nlvl == 1 and len(bonds) > 0:
                 bonds = [bonds]
+            get_bond = _BondLookup(self.call_method)
             for bond in bonds:
-                _bond = self.normalize_and_check_bond_or_throw_exception(bond)
+                _bond = _normalize_bond(bond, get_bond)
                 self._bond_sanity_checks(_bond)
                 bonds_ids.append(_bond[0]._bond_id)
                 bonds_parts.append(_bond[1:])
@@ -968,21 +1046,47 @@ class ParticleSlice(ScriptInterfaceHelper):
         """
         Add a single bond to the particles.
 
+        .. deprecated:: 5.0
+           Use ``system.bonds[bond].add((p1, p2, ...))`` for each particle
+           instead, see :meth:`espressomd.interactions.BondCollection.add`.
+           This method will be removed in ESPResSo 5.1.
+
         """
+        warnings.warn(
+            "ParticleSlice.add_bond() is deprecated and will be removed in "
+            "ESPResSo 5.1; use system.bonds[bond].add((p1, p2, ...)) for "
+            "each particle instead", FutureWarning, stacklevel=2)
+        bond = _normalize_bond(_bond, _BondLookup(self.call_method))
         for p_id in self.id_selection:
-            self._get_particle(p_id).add_bond(_bond)
+            _check_bond_partners(p_id, bond[1:])
+        # the core checks that none of the bonds exists yet
+        _add_bonds(bond[0], [[p_id, *bond[1:]] for p_id in self.id_selection])
 
     def delete_bond(self, _bond):
         """
         Delete a single bond from the particles.
 
+        .. deprecated:: 5.0
+           Use ``system.bonds[bond].remove((p1, p2, ...))`` for each particle
+           instead, see :meth:`espressomd.interactions.BondCollection.remove`.
+           This method will be removed in ESPResSo 5.1.
+
         """
+        warnings.warn(
+            "ParticleSlice.delete_bond() is deprecated and will be removed "
+            "in ESPResSo 5.1; use system.bonds[bond].remove((p1, p2, ...)) "
+            "for each particle instead", FutureWarning, stacklevel=2)
+        bond = _normalize_bond(_bond, _BondLookup(self.call_method))
+        # the core checks that every bond exists
         for p_id in self.id_selection:
-            self._get_particle(p_id).delete_bond(_bond)
+            bond[0].call_method("remove_bond", bond_id=bond[0]._bond_id,
+                                part_id=[p_id, *bond[1:]])
 
     def delete_all_bonds(self):
-        for p_id in self.id_selection:
-            self._get_particle(p_id).delete_all_bonds()
+        n_part = len(self.id_selection)
+        self.call_method("set_param_parallel", name="bonds",
+                         all_bonds_ids=[[]] * n_part,
+                         all_bonds_partner_ids=[[]] * n_part)
 
     def remove(self):
         """
@@ -1159,6 +1263,11 @@ class ParticleList(ScriptInterfaceHelper):
             return self._place_new_particle(particles_dict)
 
     def _place_new_particle(self, p_dict):
+        p, bonds = self._create_new_particle(p_dict)
+        self._add_bonds_to_new_particle(p, bonds)
+        return p
+
+    def _create_new_particle(self, p_dict):
         bonds = []
         if "propagation" in p_dict:
             p_dict["propagation"] = int(p_dict["propagation"])
@@ -1167,11 +1276,33 @@ class ParticleList(ScriptInterfaceHelper):
             if nesting_level(bonds) == 1:
                 bonds = [bonds]
         p = self.call_method("add_particle", **p_dict)
+        return p, bonds
+
+    def _add_bonds_to_new_particle(self, p, bonds):
+        get_bond = _BondLookup(p.call_method)
         for bond in bonds:
             if len(bond):
-                bond = p.normalize_and_check_bond_or_throw_exception(bond)
-                p.add_verified_bond(bond)
-        return p
+                p.add_verified_bond(_normalize_bond(bond, get_bond))
+
+    def _add_pending_bonds(self, pending_bonds):
+        """
+        Add the bonds of new particles in a single call, in the given order.
+        Every bond is encoded as ``[bond_id, n, owner, *partners]``.
+        """
+        # any particle handle can look up the bonds
+        get_bond = _BondLookup(self.by_id(pending_bonds[0][0]).call_method)
+        encoded = []
+        for p_id, bonds in pending_bonds:
+            for bond in bonds:
+                if not len(bond):
+                    continue
+                bond = _normalize_bond(bond, get_bond)
+                partners = bond[1:]
+                _check_bond_partners(p_id, partners)
+                encoded += [bond[0]._bond_id, len(partners) + 1, p_id]
+                encoded += [int(pid) for pid in partners]
+        if encoded:
+            self.call_method("add_bonds", encoded=encoded)
 
     def _place_new_particles(self, p_list_dict):
         # Check if all entries have the same length
@@ -1187,10 +1318,20 @@ class ParticleList(ScriptInterfaceHelper):
             first_id = self.highest_particle_id + 1
             p_list_dict["id"] = np.arange(first_id, first_id + n_parts)
 
-        # Place the particles
+        # Place the particles first, then add the bonds, since a bond
+        # may refer to a particle that comes later in the list. Only the
+        # ids are kept: holding on to the particle handles interleaves
+        # their allocations with the particle storage on the heap, which
+        # degrades the memory locality of the particles for the rest of
+        # the simulation.
+        pending_bonds = []
         for i in range(n_parts):
             p_dict = {k: v[i] for k, v in p_list_dict.items()}
-            self._place_new_particle(p_dict)
+            _, bonds = self._create_new_particle(p_dict)
+            if bonds:
+                pending_bonds.append((int(p_dict["id"]), bonds))
+        if pending_bonds:
+            self._add_pending_bonds(pending_bonds)
 
         # Return slice of added particles
         return self.by_ids(p_list_dict["id"])
@@ -1348,13 +1489,13 @@ def set_slice_one_for_each(p_slice, attribute, values):
     if attribute == "bonds":
         all_bonds_ids = []
         all_bonds_partner_ids = []
-        for i, bonds in enumerate(values):
-            p = p_slice._get_particle(p_slice.id_selection[i])
+        get_bond = _BondLookup(p_slice.call_method)
+        for p_id, bonds in zip(p_slice.id_selection, values):
             bonds_ids = []
             bonds_partner_ids = []
             for bond in bonds:
-                _bond = p.normalize_and_check_bond_or_throw_exception(bond)
-                p._bond_sanity_checks(_bond)
+                _bond = _normalize_bond(bond, get_bond)
+                _check_bond_partners(p_id, _bond[1:])
                 bonds_ids.append(_bond[0]._bond_id)
                 bonds_partner_ids.append(_bond[1:])
             all_bonds_ids.append(bonds_ids)
@@ -1467,7 +1608,13 @@ def _add_particle_slice_properties():
         if N == 0:
             return np.empty(0, dtype=type(None))
 
-        if attribute in ["exclusions", "bonds", "vs_relative", "swimming"]:
+        if attribute == "bonds":
+            get_bond = _BondLookup(particle_slice.call_method)
+            return [tuple((get_bond(bond_id), *partner_ids)
+                          for bond_id, *partner_ids in bonds)
+                    for bonds in particle_slice.call_method(
+                        "get_param_parallel", name=attribute)]
+        if attribute in ["exclusions", "vs_relative", "swimming"]:
             values = []
             for part in particle_slice._id_gen():
                 values.append(getattr(part, attribute))

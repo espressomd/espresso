@@ -102,8 +102,8 @@ class DrudeHelpers:
 
         p_core.q -= q_drude
         p_core.mass -= mass_drude
-        p_core.add_bond((harmonic_bond, id_drude))
-        p_core.add_bond((thermalized_bond, id_drude))
+        system.bonds[harmonic_bond].add((p_core, id_drude))
+        system.bonds[thermalized_bond].add((p_core, id_drude))
         if has_features("THERMOSTAT_PER_PARTICLE"):
             p_core.gamma = gamma_off
 
@@ -241,7 +241,7 @@ class DrudeHelpers:
             pd = system.part.by_id(drude_id)
             pc = system.part.by_id(core_id)
             bond = self.drude_dict[pd.type]["subtr_sr_bonds_drude-core"]
-            pc.add_bond((bond, drude_id))
+            system.bonds[bond].add((pc, drude_id))
             if verbose:
                 print(
                     f"Added drude-core SR bond {bond} between ids {drude_id} and {core_id}")
@@ -305,16 +305,20 @@ class DrudeHelpers:
 
         """
 
+        # collect the bonds by bonded interaction, to add them in one go
+        bonds = {}
+        cores = [(core_part.id, core_part.type) for core_part in core_parts]
         for drude_part in drude_parts:
             drude_id = drude_part.id
-            for core_part in core_parts:
-                core_id = core_part.id
+            drude_type = drude_part.type
+            for core_id, core_type in cores:
                 if self.core_id_from_drude_id[drude_id] != core_id:
-                    pd = drude_part
-                    pc = core_part
-                    bond = self.drude_dict[pd.type][
-                        "subtr_sr_bonds_intramol"][pc.type]
-                    pd.add_bond((bond, core_id))
+                    bond = self.drude_dict[drude_type][
+                        "subtr_sr_bonds_intramol"][core_type]
+                    bonds.setdefault(id(bond), (bond, []))[1].append(
+                        (drude_id, core_id))
                     if verbose:
                         print(
                             f"Added subtr_sr bond {bond} between ids {drude_id} and {core_id}")
+        for bond, ids in bonds.values():
+            interactions._add_bonds(bond, ids)

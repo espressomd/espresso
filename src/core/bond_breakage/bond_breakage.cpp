@@ -22,6 +22,7 @@
 #include "bond_breakage/actions.hpp"
 #include "bond_breakage/bond_breakage.hpp"
 
+#include "bonds.hpp"
 #include "cell_system/CellStructure.hpp"
 #include "communication.hpp"
 #include "errorhandling.hpp"
@@ -29,12 +30,15 @@
 
 #include <utils/mpi/gather_buffer.hpp>
 #include <utils/serialization/optional.hpp>
+#include <utils/serialization/variant.hpp>
 
 #include <boost/mpi.hpp>
 #include <boost/serialization/access.hpp>
+#include <boost/serialization/vector.hpp>
 
 #include <algorithm>
 #include <cassert>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -61,15 +65,15 @@ void BondBreakage::queue_breakage(int particle_id,
   }
 }
 
-/** @brief Gathers combined queue from all mpi ranks */
-static auto gather_global_queue(Queue const &local_queue) {
-  Queue res = local_queue;
-  if (comm_cart.size() > 1) {
-    Utils::Mpi::gather_buffer(res, comm_cart);
-    boost::mpi::broadcast(comm_cart, res, 0);
-  }
-  return res;
+#ifdef ESPRESSO_VIRTUAL_SITES_RELATIVE
+/** @brief Remove all pair bonds between two particles. The action does not
+ *  depend on the order of the particles, so it is stored in a fixed order:
+ *  the same action built from two queue entries is then executed once. */
+static DeleteAllBonds delete_all_bonds(int particle_id_1, int particle_id_2) {
+  return {std::min(particle_id_1, particle_id_2),
+          std::max(particle_id_1, particle_id_2)};
 }
+#endif // ESPRESSO_VIRTUAL_SITES_RELATIVE
 
 /** @brief Constructs the actions to take for a breakage queue entry */
 static ActionSet actions_for_breakage(CellStructure const &cell_structure,
@@ -100,12 +104,9 @@ static ActionSet actions_for_breakage(CellStructure const &cell_structure,
         return {
             // Bond between virtual sites
             DeleteBond{e.particle_id, *(e.bond_partners[0]), e.bond_type},
-            // Bond between base particles. We do not know, on which of these
-            // the bond is defined, since bonds are stored only on one partner
-            DeleteAllBonds{p1->vs_relative().to_particle_id,
-                           p2->vs_relative().to_particle_id},
-            DeleteAllBonds{p2->vs_relative().to_particle_id,
-                           p1->vs_relative().to_particle_id},
+            // Bond between base particles, of unspecified bond type.
+            delete_all_bonds(p1->vs_relative().to_particle_id,
+                             p2->vs_relative().to_particle_id),
         };
       }
     } else {
@@ -126,10 +127,8 @@ static ActionSet actions_for_breakage(CellStructure const &cell_structure,
         return {
             // Angle bond on the virtual site
             DeleteAngleBond{e.particle_id, {p1->id(), p2->id()}, e.bond_type},
-            // Bond between base particles. We do not know, on which of these
-            // the bond is defined, since bonds are stored only on one partner
-            DeleteAllBonds{p1->id(), p2->id()},
-            DeleteAllBonds{p2->id(), p1->id()}};
+            // Bond between base particles, of unspecified bond type.
+            delete_all_bonds(p1->id(), p2->id())};
       }
     }
   }
@@ -144,72 +143,82 @@ static ActionSet actions_for_breakage(CellStructure const &cell_structure,
   return {DeleteBond{e.particle_id, *(e.bond_partners[0]), e.bond_type}};
 }
 
-/**
- * @brief Delete specific bond.
- */
-static void remove_bond(Particle &p, BondView const &view) {
-  auto &bond_list = p.bonds();
-  auto it = std::find(bond_list.begin(), bond_list.end(), view);
-  if (it != bond_list.end()) {
-    bond_list.erase(it);
-  }
-}
-
-/**
- * @brief Delete pair bonds to a specific partner
- */
-static void remove_pair_bonds_to(Particle &p, int other_pid) {
-  std::vector<std::pair<int, int>> to_delete;
-  for (auto b : p.bonds()) {
-    if (b.partner_ids().size() == 1 and b.partner_ids()[0] == other_pid)
-      to_delete.emplace_back(b.bond_id(), other_pid);
-  }
-  for (auto const &b : to_delete) {
-    remove_bond(p, BondView(b.first, {&b.second, 1}));
-  }
-}
-
 // Handler for the different delete events
 class execute {
-  CellStructure &cell_structure;
+  System::System &system;
 
 public:
-  explicit execute(CellStructure &cell_structure)
-      : cell_structure{cell_structure} {}
+  explicit execute(System::System &system) : system{system} {}
 
   void operator()(DeleteBond const &d) const {
-    if (auto p = cell_structure.get_local_particle(d.particle_id)) {
-      remove_bond(*p, BondView(d.bond_type, {&d.bond_partner_id, 1}));
-    }
+    ::remove_bond(system, d.bond_type, {d.particle_id, d.bond_partner_id});
   }
   void operator()(DeleteAngleBond const &d) const {
-    if (auto p = cell_structure.get_local_particle(d.particle_id)) {
-      remove_bond(*p, BondView(d.bond_type, {&d.bond_partner_id[0], 2}));
-    }
+    ::remove_bond(system, d.bond_type,
+                  {d.particle_id, d.bond_partner_id[0], d.bond_partner_id[1]});
   }
   void operator()(DeleteAllBonds const &d) const {
-    if (auto p = cell_structure.get_local_particle(d.particle_id_1)) {
-      remove_pair_bonds_to(*p, d.particle_id_2);
+    // Remove every pair bond (any type, every occurrence) between the two
+    // particles, owned by either one, from the bond table of this rank, if
+    // one of the two particles resides here. Executed identically on all
+    // ranks, so that the bonds are removed on every rank that stores them.
+    auto const id1 = d.particle_id_1;
+    auto const id2 = d.particle_id_2;
+    auto const connects = [id1, id2](BondRecord const &bond) {
+      auto const ids = bond.particle_ids();
+      return ids.size() == 2u and ((ids[0] == id1 and ids[1] == id2) or
+                                   (ids[0] == id2 and ids[1] == id1));
+    };
+    for (auto const pid : {id1, id2}) {
+      if (system.cell_structure->get_non_ghost_particle(pid)) {
+        system.cell_structure->bond_table().remove_if(pid, connects);
+      }
     }
   }
 };
 
 void BondBreakage::process_queue_impl(System::System &system) {
-  auto global_queue = gather_global_queue(m_queue);
+  auto global_queue = m_queue;
+  Utils::Mpi::all_gather_buffer(global_queue, comm_cart);
   auto &cell_structure = *system.cell_structure;
 
-  // Construct delete actions from breakage queue
-  ActionSet actions = {};
+  if (global_queue.empty()) {
+    return;
+  }
+
+  // Construct delete actions from breakage queue. The actions of
+  // DELETE_BOND only depend on the queue entry, so every rank constructs
+  // them identically. Other actions can only be constructed on the ranks
+  // where the involved particles are known, but the bonds must be removed
+  // on every rank where a participant resides: these actions are shared
+  // with all ranks. The queue is the same on all ranks, so all ranks agree
+  // on whether actions have to be shared.
+  std::vector<Action> actions;
+  std::vector<Action> local_actions;
+  auto has_local_actions = false;
   for (auto const &e : global_queue) {
     // Retrieve relevant breakage spec
     assert(breakage_specs.contains(e.bond_type));
-    auto const &spec = breakage_specs.at(e.bond_type);
-    actions.merge(actions_for_breakage(cell_structure, e, *spec));
+    auto const &spec = *breakage_specs.at(e.bond_type);
+    auto const is_global = spec.action_type == ActionType::DELETE_BOND;
+    has_local_actions |= not is_global;
+    auto &target = is_global ? actions : local_actions;
+    std::ranges::copy(actions_for_breakage(cell_structure, e, spec),
+                      std::back_inserter(target));
+  }
+  if (has_local_actions) {
+    Utils::Mpi::all_gather_buffer(local_actions, comm_cart);
+    std::ranges::copy(local_actions, std::back_inserter(actions));
   }
 
-  // Execute actions
-  for (auto const &a : actions) {
-    std::visit(execute(cell_structure), a);
+  // execute every action once, on every rank and in the same order
+  ActionSet executed = {};
+  for (auto const &action : actions) {
+    if (executed.insert(action).second) {
+      std::visit(execute(system), action);
+    }
+  }
+  if (not executed.empty()) {
     system.on_particle_change();
   }
 }

@@ -20,6 +20,7 @@
 #include "ParticleSlice.hpp"
 #include "ParticleHandle.hpp"
 
+#include "core/bond_queries.hpp"
 #include "core/bonds.hpp"
 #include "core/nonbonded_interactions/nonbonded_interaction_data.hpp"
 #include "core/particle_node.hpp"
@@ -34,11 +35,14 @@
 #include <utils/mpi/gather_buffer.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -50,24 +54,9 @@ static void set_particles_bonds(
     std::vector<int> const &pids,
     std::vector<std::vector<int>> const &all_bonds_ids,
     std::vector<std::vector<std::vector<int>>> const &all_bonds_partner_ids,
-    ::CellStructure &cell_structure, ::System::System &system) {
-  for (std::size_t i = 0; i < pids.size(); ++i) {
-    auto const pid = pids[i];
-    auto const bonds_ids = all_bonds_ids[i];
-    auto const bonds_partner_ids = all_bonds_partner_ids[i];
-    // Remove old bonds
-    auto p = cell_structure.get_local_particle(pid);
-    if (p != nullptr and not p->is_ghost()) {
-      p->bonds().clear();
-    }
-    // Add new bonds
-    for (std::size_t j = 0; j < bonds_ids.size(); ++j) {
-      std::vector<int> particle_ids = {pid};
-      std::ranges::copy(bonds_partner_ids[j], std::back_inserter(particle_ids));
-      ::add_bond(system, bonds_ids[j], particle_ids);
-      system.on_particle_change();
-    }
-  }
+    ::System::System &system) {
+  ::replace_owned_bonds(system, pids, all_bonds_ids, all_bonds_partner_ids);
+  system.on_particle_change();
 }
 
 #ifdef ESPRESSO_EXCLUSIONS
@@ -170,6 +159,28 @@ void ParticleSlice::do_construct(VariantMap const &params) {
   }
 }
 
+Variant ParticleSlice::get_particles_bonds() const {
+  auto const gathered = ::gather_owned_bonds(*get_system(), m_id_selection,
+                                             context()->get_comm());
+  if (not context()->is_head_node()) {
+    return {};
+  }
+  auto bonds_of = ::decode_owned_bonds(gathered);
+  // per particle, one entry per bond: the bond id, then the partners
+  std::vector<Variant> result;
+  result.reserve(m_id_selection.size());
+  for (auto const pid : m_id_selection) {
+    std::vector<Variant> bonds;
+    for (auto const &bond : bonds_of[pid]) {
+      std::vector<Variant> bond_flat{bond.bond_id()};
+      std::ranges::copy(bond.partner_ids(), std::back_inserter(bond_flat));
+      bonds.emplace_back(std::move(bond_flat));
+    }
+    result.emplace_back(std::move(bonds));
+  }
+  return result;
+}
+
 Variant ParticleSlice::do_call_method(std::string const &name,
                                       VariantMap const &params) {
   if (name == "set_param_parallel") {
@@ -230,7 +241,7 @@ Variant ParticleSlice::do_call_method(std::string const &name,
               get_value<std::vector<std::vector<int>>>(params, "all_bonds_ids"),
               get_value<std::vector<std::vector<std::vector<int>>>>(
                   params, "all_bonds_partner_ids"),
-              *get_cell_structure(), *get_system());
+              *get_system());
         }
       });
     } else {
@@ -278,6 +289,10 @@ Variant ParticleSlice::do_call_method(std::string const &name,
           m_id_selection, getter, context(), *get_cell_structure());
     }
 
+    if (param_name == "bonds") {
+      return get_particles_bonds();
+    }
+
     // handle all other particle properties using expensive MPI reductions
     if (!context()->is_head_node()) {
       return {};
@@ -303,6 +318,11 @@ Variant ParticleSlice::do_call_method(std::string const &name,
     auto p_ids = get_value<std::vector<int>>(params, "chunk");
     prefetch_particle_data(p_ids);
     return {};
+  }
+  if (name == "get_bond_by_id") {
+    auto const bonded_ias = m_bonded_ias.lock();
+    assert(bonded_ias != nullptr);
+    return bonded_ias->call_method("get_bond", params);
   }
   if (name == "get_particle") {
     VariantMap const obj_params{{"id", get_value<int>(params, "p_id")},

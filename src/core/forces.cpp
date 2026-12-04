@@ -496,11 +496,11 @@ void System::System::calculate_forces() {
   auto bonds_kernel_data =
       create_kokkos_bonds_kernel_data(*this, virial != nullptr);
   auto pair_bonds_kernel = PairBondsKernel{
-      bonds_kernel_data, bs.pair_list, bs.pair_ids, get_ptr(coulomb_kernel)};
+      bonds_kernel_data, bs.pairs.list, bs.pairs.ids, get_ptr(coulomb_kernel)};
   auto angle_bonds_kernel =
-      AngleBondsKernel{bonds_kernel_data, bs.angle_list, bs.angle_ids};
-  auto dihedral_bonds_kernel =
-      DihedralBondsKernel{bonds_kernel_data, bs.dihedral_list, bs.dihedral_ids};
+      AngleBondsKernel{bonds_kernel_data, bs.angles.list, bs.angles.ids};
+  auto dihedral_bonds_kernel = DihedralBondsKernel{
+      bonds_kernel_data, bs.dihedrals.list, bs.dihedrals.ids};
 
   auto first_neighbor_kernel =
       create_cabana_neighbor_kernel(*this, virial, elc_kernel, coulomb_kernel,
@@ -545,9 +545,7 @@ void System::System::calculate_forces() {
   }
 #endif // ESPRESSO_ROTATION
 #ifdef ESPRESSO_NPT
-  auto const have_bonds = cell_structure->get_local_pair_bond_numbers() > 0 or
-                          cell_structure->get_local_angle_bond_numbers() > 0 or
-                          cell_structure->get_local_dihedral_bond_numbers() > 0;
+  auto const have_bonds = not cell_structure->bond_state().empty();
   if (generic_pair_path or
       (virial != nullptr and bonded_ias->maximal_cutoff() >= 0. and
        have_bonds)) {
@@ -565,11 +563,12 @@ void System::System::calculate_forces() {
   reduce_cabana_forces_and_torques(*this, virial);
 
 #ifdef ESPRESSO_COLLISION_DETECTION
-  auto collision_kernel = [&collision_detection = *collision_detection](
-                              Particle const &p1, Particle const &p2,
-                              Distance const &d) {
-    collision_detection.detect_collision(p1, p2, d.dist2);
-  };
+  auto collision_kernel =
+      [&collision_detection = *collision_detection,
+       &bond_table = std::as_const(*cell_structure).bond_table()](
+          Particle const &p1, Particle const &p2, Distance const &d) {
+        collision_detection.detect_collision(p1, p2, d.dist2, bond_table);
+      };
   if (not collision_detection->is_off()) {
     auto const verlet_criterion = make_verlet_criterion();
     cell_structure->non_bonded_loop(collision_kernel, verlet_criterion);
