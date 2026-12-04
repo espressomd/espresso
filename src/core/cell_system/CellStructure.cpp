@@ -68,6 +68,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -235,9 +236,25 @@ void CellStructure::rebuild_local_properties(double const pair_cutoff) {
 #endif
 }
 
+/** @brief Check one value per 4 KiB page, cheap enough for every step. */
+[[maybe_unused]] static bool
+sampled_values_are_zero(std::span<double const> values) {
+  for (std::size_t i = 0u; i < values.size(); i += 512u) {
+    if (values[i] != 0.) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void CellStructure::reset_local_force_buffers() {
   kokkos_deep_copy(execution_space{}, get_local_force(), 0.);
-  m_scatter_force->reset();
+  assert(
+      sampled_values_are_zero(kokkos_scatter_view_replicas(*m_scatter_force)));
+}
+
+void CellStructure::contribute_and_reset_force_replicas() {
+  kokkos_contribute_and_zero_replicas(get_local_force(), *m_scatter_force);
 }
 
 void CellStructure::reset_torque_replicas_if_dirty() {
