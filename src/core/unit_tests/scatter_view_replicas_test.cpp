@@ -29,6 +29,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
+#include <vector>
 
 struct GlobalConfig {
   GlobalConfig() { Kokkos::initialize(); }
@@ -78,6 +80,40 @@ BOOST_AUTO_TEST_CASE(contribute_and_zero_replicas) {
       for (std::size_t i = 0u; i < n; ++i) {
         for (int d = 0; d < 3; ++d) {
           BOOST_REQUIRE_EQUAL(dest(i, d), reference(i, d));
+        }
+      }
+    }
+  }
+}
+
+BOOST_AUTO_TEST_CASE(reduce_and_zero_replicas_partition_overwrite) {
+  // partition sizes below, above and at multiples of the block of 512 values
+  for (std::size_t const n_replicas : {1ul, 3ul}) {
+    for (std::size_t const n : {1ul, 300ul, 1000ul, 2051ul}) {
+      for (std::size_t const partition :
+           {1ul, 7ul, 100ul, 512ul, 700ul, 1024ul, 5000ul}) {
+        for (bool const overwrite : {false, true}) {
+          std::vector<double> replicas(n_replicas * n);
+          std::vector<double> dest(n);
+          std::vector<double> reference(n);
+          for (std::size_t i = 0u; i < n; ++i) {
+            dest[i] = static_cast<double>(i % 11 + 1);
+            reference[i] = overwrite ? 0. : dest[i];
+          }
+          for (std::size_t t = 0u; t < n_replicas; ++t) {
+            for (std::size_t i = 0u; i < n; ++i) {
+              auto const value = static_cast<double>((i + 3u * t) % 13);
+              replicas[t * n + i] = value;
+              reference[i] += value;
+            }
+          }
+          kokkos_reduce_and_zero_replicas<execution_space>(
+              std::span(replicas), std::span(dest), partition, overwrite);
+          BOOST_REQUIRE(std::ranges::all_of(
+              replicas, [](double const value) { return value == 0.; }));
+          for (std::size_t i = 0u; i < n; ++i) {
+            BOOST_REQUIRE_EQUAL(dest[i], reference[i]);
+          }
         }
       }
     }
