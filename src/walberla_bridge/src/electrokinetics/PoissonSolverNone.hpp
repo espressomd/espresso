@@ -23,6 +23,7 @@
 #include <walberla_bridge/BlockAndCell.hpp>
 #include <walberla_bridge/electrokinetics/PoissonSolver.hpp>
 
+#include "../utils/vtk_writers.hpp"
 #include "greens_function.hpp"
 
 #include "generated_kernels/EK_FieldAccessors_double_precision.h"
@@ -248,53 +249,6 @@ protected:
     }
   }
 
-protected:
-  template <typename VecType, uint_t F_SIZE_ARG, typename OutputType>
-  class VTKWriter : public vtk::BlockCellDataWriter<OutputType, F_SIZE_ARG> {
-  public:
-    VTKWriter(ConstBlockDataID const &block_id, std::string const &id,
-              FloatType unit_conversion)
-        : vtk::BlockCellDataWriter<OutputType, F_SIZE_ARG>(id),
-          m_conversion(unit_conversion), m_content{} {}
-
-  protected:
-    void configure() override { WALBERLA_ASSERT_NOT_NULLPTR(this->block_); }
-
-    std::size_t get_first_index(cell_idx_t const x, cell_idx_t const y,
-                                cell_idx_t const z) {
-      return (static_cast<std::size_t>(x) * m_dims[2] * m_dims[1] +
-              static_cast<std::size_t>(y) * m_dims[2] +
-              static_cast<std::size_t>(z)) *
-             F_SIZE_ARG;
-    }
-
-    FloatType m_conversion;
-    VecType m_content;
-    Vector3<uint_t> m_dims;
-
-  public:
-    void set_content(VecType content) { m_content = content; }
-
-    void set_dims(Vector3<uint_t> dims) { m_dims = dims; }
-  };
-
-  template <typename OutputType = float>
-  class PotentialVTKWriter
-      : public VTKWriter<std::vector<FloatType>, 1u, OutputType> {
-  public:
-    using Base = VTKWriter<std::vector<FloatType>, 1u, OutputType>;
-    using Base::Base;
-    using Base::evaluate;
-
-  protected:
-    OutputType evaluate(cell_idx_t const x, cell_idx_t const y,
-                        cell_idx_t const z, cell_idx_t const) override {
-      WALBERLA_ASSERT(!this->m_content.empty());
-      auto const potential = this->m_content[this->get_first_index(x, y, z)];
-      return numeric_cast<OutputType>(this->m_conversion * potential);
-    }
-  };
-
 public:
   void register_vtk_field_writers(walberla::vtk::VTKOutput &vtk_obj,
                                   LatticeModel::units_map const &units,
@@ -303,17 +257,18 @@ public:
       auto const unit_conversion = FloatType_c(units.at("potential"));
       auto const blocks = get_lattice().get_blocks();
       WALBERLA_ASSERT_NOT_NULLPTR(blocks);
-      auto potential_writer = make_shared<PotentialVTKWriter<float>>(
-          m_potential_field_id, "potential", unit_conversion);
+      auto potential_writer =
+          make_shared<BufferedFieldVTKWriter<FloatType, 1u>>("potential",
+                                                             unit_conversion);
       auto before_function = [this, blocks, potential_writer]() {
         for (auto &block : *blocks) {
           auto *potential_field =
               block.template getData<PotentialField>(m_potential_field_id);
           auto const bci = potential_field->xyzSize();
           potential_writer->set_content(
-              walberla::ek::accessor::Scalar::get(potential_field, bci));
-          potential_writer->set_dims(Vector3<uint_t>(
-              uint_c(bci.xSize()), uint_c(bci.ySize()), uint_c(bci.zSize())));
+              block, walberla::ek::accessor::Scalar::get(potential_field, bci),
+              Vector3<uint_t>(uint_c(bci.xSize()), uint_c(bci.ySize()),
+                              uint_c(bci.zSize())));
         }
       };
       vtk_obj.addBeforeFunction(std::move(before_function));
