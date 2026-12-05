@@ -96,19 +96,14 @@ void SimplePore::calculate_dist(const Utils::Vector3d &pos, double &dist,
      for the z > 0 case, and flip the result if appropriate. */
   auto [dr, dz] = dist_half_pore(r, std::abs(z));
 
-  double side = -1;
-  if (((dz == 0.) and (r <= m_rad)) ||                  // cylinder section
-      ((dr == 0.) and (std::abs(z) > m_half_length))) { // ||
-    side = 1;
-  } else {
-    // smoothing area
-    if (std::abs(z) >= c_z) {
-      auto const d_sq = Utils::sqr(r - c_r) + Utils::sqr(z - c_z);
-      if (d_sq > Utils::sqr(m_smoothing_rad)) {
-        side = 1;
-      }
-    }
-  }
+  /* The point lies in the solid, unless it is inside the pore, beyond the
+     pore mouth, or in the corner region between the wall and the torus. */
+  auto const z_abs = std::abs(z);
+  auto const in_torus_corner = r < c_r and z_abs > c_z and
+                               Utils::sqr(r - c_r) + Utils::sqr(z_abs - c_z) >
+                                   Utils::sqr(m_smoothing_rad);
+  auto const side =
+      (r <= m_rad or z_abs >= m_half_length or in_torus_corner) ? 1. : -1.;
 
   if (z <= 0.0) {
     dz *= -1;
