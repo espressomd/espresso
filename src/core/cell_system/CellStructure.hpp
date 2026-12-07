@@ -198,6 +198,8 @@ private:
   bool m_verlet_skin_set = false;
   bool m_rebuild_verlet_list = true;
   bool m_rebuild_verlet_list_cabana = true;
+  /** Whether the last Cabana rebuild filled the Verlet list. */
+  bool m_verlet_list_cabana_filled = false;
   std::vector<std::pair<Particle *, Particle *>> m_verlet_list;
   double m_le_pos_offset_at_last_resort = 0.;
   /** @brief Verlet list skin. */
@@ -208,6 +210,11 @@ private:
   int m_max_id = 0;
   std::unique_ptr<Kokkos::View<int *, memory_space>> m_id_to_index;
   std::unique_ptr<ForceType> m_local_force;
+  /**
+   * @brief Scatter view of @c m_local_force. Its replicas are all-zero
+   * outside of a force calculation: they are zero-filled on creation, and
+   * every reduction (@ref contribute_and_reset_force_replicas) zeroes them.
+   */
   std::optional<ScatterForce> m_scatter_force;
 #ifdef ESPRESSO_ROTATION
   std::unique_ptr<ForceType> m_local_torque;
@@ -882,8 +889,13 @@ public:
   void set_kokkos_handle(std::shared_ptr<KokkosHandle> handle);
   void rebuild_local_properties(double pair_cutoff);
   void reset_local_properties();
-  /** @brief Zero the local force view and its scatter replicas. */
+  /** @brief Zero the local force view. Its scatter replicas are zero. */
   void reset_local_force_buffers();
+  /**
+   * @brief Add the scatter replicas to the local force view and zero them.
+   * Every force calculation that scatters forces ends with this reduction.
+   */
+  void contribute_and_reset_force_replicas();
 
   auto &get_id_to_index() { return *m_id_to_index; }
   auto &get_local_force() { return *m_local_force; }
@@ -935,6 +947,18 @@ public:
                            int &dihedral_count, Particle const &p);
 
   /**
+   * @brief Request a rebuild if the Cabana Verlet list is empty.
+   * Call this before @ref prepare_verlet_list_cabana when the force
+   * calculation reads the list. The list stays empty after a rebuild that
+   * skipped filling it, e.g. during steepest descent.
+   */
+  void require_verlet_list_cabana() {
+    if (not m_verlet_list_cabana_filled) {
+      m_rebuild_verlet_list_cabana = true;
+    }
+  }
+
+  /**
    * @brief Reset local properties of the Verlet list.
    * @param cutoff    Pair interaction cutoff.
    * @return True if a rebuild is needed.
@@ -959,6 +983,8 @@ public:
       kernel(m_decomposition->local_cells(), m_decomposition->box(),
              *m_verlet_list_cabana);
     }
+    // The kernel disables the Verlet list on overflow.
+    m_verlet_list_cabana_filled = rebuild_verlet_list and use_verlet_list;
     m_rebuild_verlet_list_cabana = false;
   }
 
