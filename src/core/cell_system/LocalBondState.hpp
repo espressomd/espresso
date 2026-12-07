@@ -165,7 +165,7 @@ private:
   /** @brief Per row of the bond table, the index of the owner. */
   std::vector<int> m_row_owner;
   /** @brief Per row of the bond table, the list of the bond, or
-   *  @ref not_evaluated. */
+   *  @c not_evaluated. */
   std::vector<std::uint8_t> m_row_kind;
   /** @brief Per list entry, the row of the bond table. */
   std::array<std::vector<std::uint32_t>, n_lists> m_entry_row;
