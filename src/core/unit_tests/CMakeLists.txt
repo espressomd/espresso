@@ -57,6 +57,8 @@ espresso_unit_test(SRC Particle_test.cpp DEPENDS espresso::utils
                    Boost::serialization)
 espresso_unit_test(SRC Particle_serialization_test.cpp DEPENDS espresso::utils
                    Boost::serialization)
+espresso_unit_test(SRC particle_packing_test.cpp DEPENDS espresso::core
+                   Kokkos::kokkos)
 espresso_unit_test(SRC rotation_test.cpp DEPENDS espresso::utils espresso::core
                    Kokkos::kokkos)
 espresso_unit_test(SRC field_coupling_couplings_test.cpp DEPENDS
@@ -72,6 +74,8 @@ espresso_unit_test(SRC dipolar_direct_sum_kernels_test.cpp DEPENDS
                    espresso::core espresso::utils Kokkos::kokkos)
 espresso_unit_test(SRC periodic_fold_test.cpp)
 espresso_unit_test(SRC grid_test.cpp DEPENDS espresso::core Kokkos::kokkos)
+espresso_unit_test(SRC scatter_view_replicas_test.cpp DEPENDS espresso::core
+                   Kokkos::kokkos)
 espresso_unit_test(SRC lees_edwards_test.cpp DEPENDS espresso::core
                    Kokkos::kokkos)
 espresso_unit_test(SRC BoxGeometry_test.cpp DEPENDS espresso::core
