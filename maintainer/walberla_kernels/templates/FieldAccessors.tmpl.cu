@@ -112,7 +112,7 @@ static dim3 calculate_dim_grid(uint const threads_x,
   assert(threads_per_block >= 1u);
   auto const threads_y = threads_per_block * blocks_per_grid_y;
   auto const blocks_per_grid_x = (threads_x + threads_y - 1) / threads_y;
-  return dim3(blocks_per_grid_x, blocks_per_grid_y, 1u);
+  return {blocks_per_grid_x, blocks_per_grid_y, 1u};
 }
 
 namespace walberla {
