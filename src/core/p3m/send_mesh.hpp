@@ -57,15 +57,37 @@ template <typename FloatType> class p3m_send_mesh {
   int r_ur[6][3];
   /** sizes for recv buffers. */
   int r_size[6];
-  /** maximal size for send/recv buffers. */
+  /** maximal size for send/recv buffers (both directions of a dimension). */
   int max = -1;
 
   /** vector to store grid points to send. */
   std::vector<FloatType> send_grid;
   /** vector to store grid points to recv */
   std::vector<FloatType> recv_grid;
+  /**
+   * @brief Can exchange halo in-place.
+   * With 1 MPI rank, all 6 neighbors are rank 0, and when each send block
+   * and its matching receive block have the same shape and don't overlap, the
+   * received block of each direction is a disjoint block of the same mesh:
+   * exchange in-place, without buffers.
+   */
+  bool self_exchange = false;
+
+  /**
+   * Exchange halo blocks with both neighbors along one dimension.
+   * Send buffer layout: [to left | to right],
+   * recv buffer layout: [from right | from left].
+   */
+  void exchange(boost::mpi::communicator const &comm, int left, int right,
+                int send_left, int send_right, int recv_right, int recv_left,
+                int tag);
 
 public:
+  /**
+   * @brief Whether the halo exchange is done in-place on this rank,
+   * i.e. the halo layers are periodic images of the local mesh.
+   */
+  bool is_self_exchange() const { return self_exchange; }
   void resize(boost::mpi::communicator const &comm,
               P3MLocalMesh const &local_mesh);
   void gather_grid(boost::mpi::communicator const &comm,

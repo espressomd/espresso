@@ -28,6 +28,7 @@
 #include "electrostatics/p3m.hpp"
 
 #include "communication.hpp"
+#include "fft/vector.hpp"
 #include "kokkos_helpers.hpp"
 #include "p3m/P3MFFTBackend.hpp"
 #include "p3m/common.hpp"
@@ -79,20 +80,25 @@ struct CoulombP3MState : public P3MStateCommon<FloatType, Architecture> {
   p3m_interpolation_cache inter_weights;
 
   /** charge density in real-space with halo */
-  std::vector<FloatType> rs_charge_density;
+  fft::vector<FloatType> rs_charge_density;
   /** charge density in k-space without halo */
-  std::vector<ComplexType> ks_charge_density;
+  fft::vector<ComplexType> ks_charge_density;
   /** electric fields in real-space with halo */
-  std::array<std::vector<FloatType>, 3> rs_E_fields;
+  std::array<fft::vector<FloatType>, 3> rs_E_fields;
   /** electric fields in k-space without halo */
-  std::array<std::vector<ComplexType>, 3> ks_E_fields;
+  std::array<std::span<ComplexType>, 3> ks_E_fields;
+  fft::vector<ComplexType> ks_E_fields_batched;
   /** electric fields in real-space without halo */
-  std::array<std::vector<FloatType>, 3> rs_E_fields_no_halo;
+  std::array<std::span<FloatType>, 3> rs_E_fields_no_halo;
+  fft::vector<FloatType> rs_E_fields_no_halo_batched;
   p3m_send_mesh<FloatType> halo_comm;
   // FFT reciprocal-space transform, hidden behind the backend interface so the
   // solver is agnostic to heFFTe vs kokkos-fft (see init_cpu_kernels).
   std::shared_ptr<P3MFFTBackend<FloatType, FFTConfig>> fft;
-  Kokkos::View<FloatType **, r_space_layout, Kokkos::HostSpace>
+  /** per-thread replicas of @ref rs_charge_density for the parallel charge
+   *  assignment; all-zero outside of it (the reduction over the replicas
+   *  zeroes them) */
+  Kokkos::View<FloatType **, Kokkos::LayoutRight, Kokkos::HostSpace>
       rs_charge_density_kokkos;
 
   void init_labels() {
@@ -139,6 +145,10 @@ public:
 
     if (tuning.timings <= 0) {
       throw std::domain_error("Parameter 'timings' must be > 0");
+    }
+    if (tuning.tune_skin and not tuning.with_integration) {
+      throw std::domain_error(
+          "Parameter 'tune_skin' requires 'tune_with_integration'");
     }
     m_is_tuned = not p3m.params.tuning;
     p3m.params.tuning = false;
@@ -211,18 +221,25 @@ public:
   void charge_assign() override;
   void assign_charge(double q, Utils::Vector3d const &real_pos,
                      bool skip_cache) override;
-  void prepare_fft_mesh(bool reset_weights) override {
+  void prepare_fft_mesh(bool reset_weights, bool zero_rs) override {
     if (reset_weights) {
       p3m.inter_weights.reset(p3m.params.cao);
     }
     p3m.rs_charge_density.resize(p3m.local_mesh.size);
     using execution_space = Kokkos::DefaultHostExecutionSpace;
     auto const num_threads = execution_space().concurrency();
-    Kokkos::realloc(Kokkos::WithoutInitializing, p3m.rs_charge_density_kokkos,
-                    num_threads, p3m.local_mesh.size);
-    kokkos_deep_copy(execution_space{}, p3m.rs_charge_density_kokkos,
-                     FloatType{0});
-    std::ranges::fill(p3m.rs_charge_density, FloatType{0});
+    // the charge assignment overwrites the charge density and leaves the
+    // replicas zeroed, so the replicas only need to be zero-filled when
+    // allocated
+    if (p3m.rs_charge_density_kokkos.extent(0) !=
+            static_cast<std::size_t>(num_threads) or
+        p3m.rs_charge_density_kokkos.extent(1) != p3m.local_mesh.size) {
+      Kokkos::realloc(p3m.rs_charge_density_kokkos, num_threads,
+                      p3m.local_mesh.size);
+    }
+    if (zero_rs) {
+      std::ranges::fill(p3m.rs_charge_density, FloatType{0});
+    }
   }
 
 protected:
