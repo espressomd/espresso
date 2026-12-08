@@ -119,9 +119,9 @@ struct LocalBondState {
   /**
    * @brief Fill the lists from the bonds owned by the particles of this
    * rank, as indices into the unique particles, ordered by the index of the
-   * owner and then by row of the bond table. Bonds whose partners are not
-   * known on this rank are reported (bond_resolution_error()) and not
-   * stored.
+   * owner and then by row index in the bond table. Bonds whose partners
+   * are not known on this rank are reported (bond_resolution_error()) and
+   * not stored.
    *
    * @param bond_table   Bonds of this rank.
    * @param id_to_index  Index of every local and ghost particle, or -1.
@@ -162,13 +162,13 @@ private:
   CountsType m_counts;
   /** @brief Per particle, the next free entry in each list. */
   CountsType m_cursors;
-  /** @brief Per row of the bond table, the index of the owner. */
+  /** @brief Per row index of the bond table, the index of the owner. */
   std::vector<int> m_row_owner;
-  /** @brief Per row of the bond table, the list of the bond, or
+  /** @brief Per row index of the bond table, the list of the bond, or
    *  @c not_evaluated. */
   std::vector<std::uint8_t> m_row_kind;
-  /** @brief Per list entry, the row of the bond table. */
-  std::array<std::vector<std::uint32_t>, n_lists> m_entry_row;
+  /** @brief Per list entry, the index of its row in the bond table. */
+  std::array<std::vector<std::uint32_t>, n_lists> m_entry_row_idx;
   /**@}*/
 
   void resize_lists(std::array<int, n_lists> const &n_entries);
