@@ -120,7 +120,7 @@ void GlueToSurface::handle_collisions(
   // Bonds to create. Every bond is recorded on exactly one rank, the one
   // where the first particle of the colliding pair resides, and is
   // synchronized across ranks after the loop.
-  std::vector<BondTuple> new_bonds;
+  std::vector<BondValue> new_bonds;
 
   // Iterate over global collision queue
   for (auto const &[pid1, pid2] : global_collision_queue) {

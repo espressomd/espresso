@@ -43,9 +43,9 @@
  * @brief Find the first bond of a range whose bond id is accepted by
  * @p pred.
  *
- * @param bonds  Range of @ref BondRecord, e.g. the bonds a particle owns
+ * @param bonds  Range of @ref BondView, e.g. the bonds a particle owns
  *               (@ref BondTable::owned()) or participates in
- *               (@ref BondTable::view()).
+ *               (@ref BondTable::bonds_of()).
  * @param pred   Callable <tt>bool(int bond_id)</tt>.
  * @return The bond id, if any.
  */
@@ -64,7 +64,7 @@ inline std::optional<int> first_bond_id(Bonds &&bonds, Pred &&pred) {
  * particles, given the bonds of one of them.
  *
  * @param bonds     All bonds of the particle with id @p pid1, as a range
- *                  of @ref BondRecord.
+ *                  of @ref BondView.
  * @param pid1      Id of the particle the bonds belong to.
  * @param pid2      Id of the other particle.
  * @param pred      Callable <tt>bool(int bond_id)</tt>.
@@ -104,8 +104,8 @@ inline bool pair_bond_exists(BondTable const &bond_table, Particle const &p1,
                              Particle const &p2, Pred &&pred) {
   auto const &holder = (p1.is_ghost()) ? p2 : p1;
   auto const &other = (p1.is_ghost()) ? p1 : p2;
-  return pair_bond_exists(bond_table.view(holder.id()), holder.id(), other.id(),
-                          std::forward<Pred>(pred));
+  return pair_bond_exists(bond_table.bonds_of(holder.id()), holder.id(),
+                          other.id(), std::forward<Pred>(pred));
 }
 
 /**

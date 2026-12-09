@@ -182,7 +182,7 @@ bool is_owned_here(BondRow const &row) {
  * check out of the paths of the static analyzer, which reports a false
  * positive there (see @ref at()).
  */
-bool has_partners_here(BondRecord const &bond,
+bool has_partners_here(BondView const &bond,
                        LocalBondState::IdToIndex const &id_to_index) {
   auto const *const index_of = id_to_index.data();
   auto const n_ids = id_to_index.extent(0);
@@ -225,8 +225,8 @@ void LocalBondState::build(BondTable const &bond_table,
   // are sorted by the index of their owner, so that the bond loops access
   // the particle data in memory order, and the bonds of a particle by their
   // row index in the bond table, so that the order doesn't depend on the
-  // number of threads. The rows of the bond table are scanned linearly: every bond
-  // is classified and counted per owner, the counts are turned into
+  // number of threads. The rows of the bond table are scanned linearly: every
+  // bond is classified and counted per owner, the counts are turned into
   // offsets, the bonds are stored at the offsets of their owner, and the
   // few bonds of every particle are put in order.
   if (bond_table.empty()) {
@@ -288,7 +288,7 @@ int LocalBondState::classify_rows(BondTable const &bond_table,
         if (not is_owned_here(row)) {
           return;
         }
-        if (not has_partners_here(row.record(), id_to_index)) {
+        if (not has_partners_here(row.view(), id_to_index)) {
           ++unresolved;
           return;
         }
@@ -391,9 +391,8 @@ void LocalBondState::sort_entries(std::size_t n_part) {
 void LocalBondState::report_unresolved(BondTable const &bond_table,
                                        IdToIndex const &id_to_index) {
   for (auto const &row : bond_table.rows()) {
-    if (is_owned_here(row) and
-        not has_partners_here(row.record(), id_to_index)) {
-      bond_resolution_error(row.record().partner_ids());
+    if (is_owned_here(row) and not has_partners_here(row.view(), id_to_index)) {
+      bond_resolution_error(row.view().partner_ids());
     }
   }
 }

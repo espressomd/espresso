@@ -48,20 +48,20 @@
 #include <vector>
 
 /**
- * @brief A bond that owns its particle ids, e.g. to communicate it, unlike
- * the @ref BondRecord view.
+ * @brief A bond that owns its particle ids, unlike @ref BondView: it can be
+ * kept, compared and communicated, e.g. between MPI ranks.
  */
-struct BondTuple {
+struct BondValue {
   /** @brief Key of the bonded interaction. */
   int bond_id;
   /** @brief Participants in creation order, owner first. */
   std::vector<int> particle_ids;
 
-  static BondTuple from(BondRecord const &bond) {
+  static BondValue from(BondView const &bond) {
     auto const ids = bond.particle_ids();
     return {bond.bond_id(), {ids.begin(), ids.end()}};
   }
-  auto operator<=>(BondTuple const &) const = default;
+  auto operator<=>(BondValue const &) const = default;
 
   template <class Archive> void serialize(Archive &ar, long int /*version*/) {
     ar & bond_id;
@@ -241,7 +241,7 @@ std::vector<int> gather_owned_bonds(System::System const &system,
  * @return For every particle found, its owned bonds, which refer to
  *         @p gathered.
  */
-std::unordered_map<int, std::vector<BondRecord>>
+std::unordered_map<int, std::vector<BondView>>
 decode_owned_bonds(std::span<const int> gathered);
 
 /**
@@ -305,16 +305,20 @@ void check_bonded_interaction_unused(System::System const &system,
                                      std::optional<int> bond_id);
 
 /**
- * @brief Combine bond tuples collected locally on each rank into the same
- * list on every rank.
+ * @brief Combine bonds collected locally on each rank into the same list on
+ * every rank.
  *
- * A tuple is @c (bond_id, particle_ids), suitable for a subsequent
- * @ref add_bond() or @ref remove_bond() call. Since these must be called
- * identically on every rank, tuples that are only known to some ranks
- * need to be gathered and broadcast to all ranks first.
+ * Each @ref BondValue holds what a subsequent @ref add_bond() or
+ * @ref remove_bond() call needs. Since these must be called identically on
+ * every rank, bonds that are only known to some ranks need to be gathered
+ * and broadcast to all ranks first.
  * A no-op when @p comm has a single rank.
+ *
+ * @param bonds  Bonds collected on this rank; on return, the bonds of all
+ *               ranks, in rank order.
+ * @param comm   Communicator of the ranks to combine.
  */
-void sync_bond_tuples(std::vector<BondTuple> &tuples,
+void sync_bond_values(std::vector<BondValue> &bonds,
                       boost::mpi::communicator const &comm);
 
 /**
@@ -334,7 +338,7 @@ void prefetch_owned_bonds(std::vector<int> const &pids);
  * Head node only, see @ref prefetch_owned_bonds(). The reference is valid
  * until the next fetch or invalidation.
  */
-std::vector<BondTuple> const &get_owned_bonds(int pid);
+std::vector<BondValue> const &get_owned_bonds(int pid);
 
 /** @brief Clear the cache of @ref get_owned_bonds(). */
 void invalidate_bond_fetch_cache();

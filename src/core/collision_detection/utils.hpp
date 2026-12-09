@@ -90,8 +90,8 @@ inline auto gather_collision_queue(std::vector<CollisionPair> const &local) {
  *                   all ranks.
  */
 inline void add_bonds_on_all_ranks(System::System &system,
-                                   std::vector<BondTuple> &new_bonds) {
-  ::sync_bond_tuples(new_bonds, ::comm_cart);
+                                   std::vector<BondValue> &new_bonds) {
+  ::sync_bond_values(new_bonds, ::comm_cart);
   for (auto const &[bond_id, particle_ids] : new_bonds) {
     ::add_bond(system, bond_id, particle_ids);
   }

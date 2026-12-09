@@ -76,24 +76,25 @@ namespace {
  * on all MPI ranks. A bond is collected once per particle that selects it.
  */
 template <typename Pred>
-std::vector<BondTuple> gather_bonds_of_particles(System::System const &system,
+std::vector<BondValue> gather_bonds_of_particles(System::System const &system,
                                                  std::span<const int> pids,
                                                  Pred &&pred) {
-  std::vector<BondTuple> bonds;
+  std::vector<BondValue> bonds;
   for (auto const pid : pids) {
     if (system.cell_structure->get_non_ghost_particle(pid) != nullptr) {
-      for (auto const bond : system.cell_structure->bond_table().view(pid)) {
+      for (auto const bond :
+           system.cell_structure->bond_table().bonds_of(pid)) {
         if (pred(bond, pid)) {
-          bonds.push_back(BondTuple::from(bond));
+          bonds.push_back(BondValue::from(bond));
         }
       }
     }
   }
-  ::sync_bond_tuples(bonds, ::comm_cart);
+  ::sync_bond_values(bonds, ::comm_cart);
   return bonds;
 }
 
-auto const any_bond = [](BondRecord const &, int) { return true; };
+auto const any_bond = [](BondView const &, int) { return true; };
 
 /** @brief All bonds the particle @p pid participates in. */
 auto bonds_of(int pid) {
@@ -106,9 +107,8 @@ auto owned_bond_ids(int pid) {
   auto const pids = std::array<int, 1>{{pid}};
   std::vector<int> bond_ids;
   for (auto const &[bond_id, ids] : gather_bonds_of_particles(
-           System::get_system(), pids, [](BondRecord const &bond, int p) {
-             return bond.owner_id() == p;
-           })) {
+           System::get_system(), pids,
+           [](BondView const &bond, int p) { return bond.owner_id() == p; })) {
     bond_ids.push_back(bond_id);
   }
   std::ranges::sort(bond_ids);
@@ -164,20 +164,20 @@ BOOST_FIXTURE_TEST_CASE(add_and_remove, RemoveAllParticles) {
 
   /* every participant lists the bond, with the owner first */
   BOOST_CHECK(
-      (bonds_of(1) == std::vector<BondTuple>{{pair_bond_id, {1, 2}},
+      (bonds_of(1) == std::vector<BondValue>{{pair_bond_id, {1, 2}},
                                              {angle_bond_id, {2, 1, 3}}}));
   BOOST_CHECK(
-      (bonds_of(3) == std::vector<BondTuple>{{angle_bond_id, {2, 1, 3}}}));
+      (bonds_of(3) == std::vector<BondValue>{{angle_bond_id, {2, 1, 3}}}));
   if (auto const *p = local(3)) {
-    BOOST_CHECK_EQUAL(system.cell_structure->bond_table().view(p->id()).size(),
-                      1u);
+    BOOST_CHECK_EQUAL(
+        system.cell_structure->bond_table().bonds_of(p->id()).size(), 1u);
   }
 
   /* a bond can be removed in exact order, for all participants */
   ::remove_bond(system, angle_bond_id, {2, 1, 3});
   BOOST_CHECK_EQUAL(n_bonds(), 1u);
   BOOST_CHECK(bonds_of(3).empty());
-  BOOST_CHECK((bonds_of(2) == std::vector<BondTuple>{{pair_bond_id, {1, 2}}}));
+  BOOST_CHECK((bonds_of(2) == std::vector<BondValue>{{pair_bond_id, {1, 2}}}));
   ::remove_bond(system, pair_bond_id, {1, 2});
   BOOST_CHECK_EQUAL(n_bonds(), 0u);
   BOOST_CHECK(bonds_of(1).empty());
@@ -199,7 +199,7 @@ BOOST_FIXTURE_TEST_CASE(add_and_remove, RemoveAllParticles) {
   BOOST_CHECK(::is_bond_storage_consistent(system));
   BOOST_CHECK_EQUAL(n_bonds(), 2u);
   ::remove_bond(system, pair_bond_id, {2, 1});
-  BOOST_CHECK((bonds_of(2) == std::vector<BondTuple>{{pair_bond_id, {1, 2}}}));
+  BOOST_CHECK((bonds_of(2) == std::vector<BondValue>{{pair_bond_id, {1, 2}}}));
   ::remove_bond(system, pair_bond_id, {1, 2});
   BOOST_CHECK_EQUAL(n_bonds(), 0u);
 
@@ -250,10 +250,11 @@ BOOST_FIXTURE_TEST_CASE(bond_queries, RemoveAllParticles) {
     /* first_bond_id() on the owned bonds and on all bonds */
     auto const is_angle = [=](int id) { return id == angle_bond_id; };
     BOOST_CHECK(not first_bond_id(store.owned(p1->id()), is_angle));
-    BOOST_CHECK(first_bond_id(store.view(p1->id()), is_angle) == angle_bond_id);
+    BOOST_CHECK(first_bond_id(store.bonds_of(p1->id()), is_angle) ==
+                angle_bond_id);
     BOOST_CHECK(first_bond_id(store.owned(p2->id()), is_angle) ==
                 angle_bond_id);
-    BOOST_CHECK(not first_bond_id(store.view(p4->id()), is_angle));
+    BOOST_CHECK(not first_bond_id(store.bonds_of(p4->id()), is_angle));
 
     /* pair_bond_exists() finds a pair bond whichever particle owns it */
     BOOST_CHECK(pair_bond_exists(store, *p1, *p2, pair_bond_id));
@@ -292,15 +293,15 @@ BOOST_FIXTURE_TEST_CASE(particle_removal, RemoveAllParticles) {
   /* bonds of particles, restricted to the ones they own */
   auto const pids = std::array<int, 2>{{3, 4}};
   BOOST_CHECK((gather_bonds_of_particles(
-                   system, pids, [](BondRecord const &bond, int pid) {
+                   system, pids, [](BondView const &bond, int pid) {
                      return bond.owner_id() == pid;
-                   }) == std::vector<BondTuple>{{pair_bond_id, {3, 4}}}));
+                   }) == std::vector<BondValue>{{pair_bond_id, {3, 4}}}));
 
   /* removing a particle removes all the bonds it participates in,
    * whether it owns them or not, on every rank */
   ::remove_particle(1);
   BOOST_CHECK(bonds_of(2).empty());
-  BOOST_CHECK((bonds_of(3) == std::vector<BondTuple>{{pair_bond_id, {3, 4}}}));
+  BOOST_CHECK((bonds_of(3) == std::vector<BondValue>{{pair_bond_id, {3, 4}}}));
   BOOST_CHECK_EQUAL(n_bonds(), 1u);
   BOOST_CHECK(::is_bond_storage_consistent(system));
 

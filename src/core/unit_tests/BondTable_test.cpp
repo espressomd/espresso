@@ -33,10 +33,10 @@
 #include <vector>
 
 namespace {
-using Tuple = std::pair<int, std::vector<int>>;
+using Value = std::pair<int, std::vector<int>>;
 
-template <typename Range> auto as_tuples(Range &&range) {
-  std::vector<Tuple> out;
+template <typename Range> auto as_values(Range &&range) {
+  std::vector<Value> out;
   for (auto const bond : range) {
     auto const ids = bond.particle_ids();
     out.push_back({bond.bond_id(), {ids.begin(), ids.end()}});
@@ -64,7 +64,7 @@ auto n_live_rows(BondTable const &table) {
 BOOST_AUTO_TEST_CASE(one_row_per_bond) {
   BondTable table;
   BOOST_CHECK(table.empty());
-  BOOST_CHECK(table.view(1).empty());
+  BOOST_CHECK(table.bonds_of(1).empty());
 
   /* particles 1, 2, 3 reside here, 4 does not */
   add(table, 0, {1, 2}, {1, 2});
@@ -77,15 +77,15 @@ BOOST_AUTO_TEST_CASE(one_row_per_bond) {
   BOOST_CHECK_EQUAL(table.n_particles(), 3u);
 
   /* the bonds are found from every local participant, in insertion order */
-  BOOST_CHECK((as_tuples(table.view(2)) ==
-               std::vector<Tuple>{
+  BOOST_CHECK((as_values(table.bonds_of(2)) ==
+               std::vector<Value>{
                    {0, {1, 2}}, {1, {2, 1, 3}}, {2, {4, 3, 2, 1}}, {3, {2}}}));
-  BOOST_CHECK((as_tuples(table.view(3)) ==
-               std::vector<Tuple>{{1, {2, 1, 3}}, {2, {4, 3, 2, 1}}}));
-  BOOST_CHECK(table.view(4).empty());
+  BOOST_CHECK((as_values(table.bonds_of(3)) ==
+               std::vector<Value>{{1, {2, 1, 3}}, {2, {4, 3, 2, 1}}}));
+  BOOST_CHECK(table.bonds_of(4).empty());
   /* owned bonds only */
-  BOOST_CHECK((as_tuples(table.owned(2)) ==
-               std::vector<Tuple>{{1, {2, 1, 3}}, {3, {2}}}));
+  BOOST_CHECK((as_values(table.owned(2)) ==
+               std::vector<Value>{{1, {2, 1, 3}}, {3, {2}}}));
   BOOST_CHECK(table.owned(3).empty());
   BOOST_CHECK(table.owned(4).empty());
 
@@ -108,12 +108,12 @@ BOOST_AUTO_TEST_CASE(one_row_per_bond) {
   BOOST_CHECK_EQUAL(row.n, 2u);
   BOOST_CHECK_EQUAL(row.local_mask, 0b11u);
   BOOST_CHECK(row.is_local(1) and row.is_local(2));
-  BOOST_CHECK_EQUAL(row.record().owner_id(), 1);
-  BOOST_CHECK_EQUAL(row.record().partner_ids()[0], 2);
+  BOOST_CHECK_EQUAL(row.view().owner_id(), 1);
+  BOOST_CHECK_EQUAL(row.view().partner_ids()[0], 2);
 
   table.clear();
   BOOST_CHECK(table.empty());
-  BOOST_CHECK(table.view(2).empty());
+  BOOST_CHECK(table.bonds_of(2).empty());
 }
 
 BOOST_AUTO_TEST_CASE(remove_and_reuse) {
@@ -132,7 +132,7 @@ BOOST_AUTO_TEST_CASE(remove_and_reuse) {
   /* the bond with the given order is removed, from all participants */
   BOOST_CHECK(remove(table, 0, {1, 3, 2, 4}));
   BOOST_CHECK(
-      (as_tuples(table.view(3)) == std::vector<Tuple>{{0, {1, 2, 3, 4}}}));
+      (as_values(table.bonds_of(3)) == std::vector<Value>{{0, {1, 2, 3, 4}}}));
   BOOST_CHECK(not remove(table, 0, {1, 3, 2, 4}));
   BOOST_CHECK_EQUAL(table.size(), 2u);
   /* the freed row is reused */
@@ -154,20 +154,21 @@ BOOST_AUTO_TEST_CASE(remove_if_and_forget_particle) {
   add(table, 2, {1, 6, 7, 8}, {1});
 
   /* remove the bonds of particle 1 with particle 5 or bond id 1 */
-  auto const n = table.remove_if(1, [](BondRecord const &bond) {
+  auto const n = table.remove_if(1, [](BondView const &bond) {
     return bond.has_participant(5) or bond.bond_id() == 1;
   });
   BOOST_CHECK_EQUAL(n, 2u);
-  BOOST_CHECK((as_tuples(table.view(1)) ==
-               std::vector<Tuple>{{0, {1, 2}}, {2, {1, 6, 7, 8}}}));
+  BOOST_CHECK((as_values(table.bonds_of(1)) ==
+               std::vector<Value>{{0, {1, 2}}, {2, {1, 6, 7, 8}}}));
   /* the removed bonds are gone for the other participants too */
-  BOOST_CHECK(table.view(3).empty());
+  BOOST_CHECK(table.bonds_of(3).empty());
 
   /* a particle that leaves no longer lists its bonds; bonds with another
    * local participant are kept, the others are freed */
   table.forget_particle(1);
-  BOOST_CHECK(table.view(1).empty());
-  BOOST_CHECK((as_tuples(table.view(2)) == std::vector<Tuple>{{0, {1, 2}}}));
+  BOOST_CHECK(table.bonds_of(1).empty());
+  BOOST_CHECK(
+      (as_values(table.bonds_of(2)) == std::vector<Value>{{0, {1, 2}}}));
   BOOST_CHECK_EQUAL(table.size(), 1u);
 }
 
@@ -182,14 +183,16 @@ BOOST_AUTO_TEST_CASE(remove_bonds_of) {
 
   /* the bonds of a particle residing elsewhere are found too */
   BOOST_CHECK_EQUAL(table.remove_bonds_of(4), 2u);
-  BOOST_CHECK((as_tuples(table.view(1)) == std::vector<Tuple>{{0, {1, 2}}}));
-  BOOST_CHECK((as_tuples(table.view(3)) == std::vector<Tuple>{{0, {3, 5}}}));
+  BOOST_CHECK(
+      (as_values(table.bonds_of(1)) == std::vector<Value>{{0, {1, 2}}}));
+  BOOST_CHECK(
+      (as_values(table.bonds_of(3)) == std::vector<Value>{{0, {3, 5}}}));
   BOOST_CHECK_EQUAL(table.remove_bonds_of(4), 0u);
   BOOST_CHECK_EQUAL(table.size(), 2u);
 
   /* the bonds of a local particle */
   BOOST_CHECK_EQUAL(table.remove_bonds_of(2), 1u);
-  BOOST_CHECK(table.view(1).empty());
+  BOOST_CHECK(table.bonds_of(1).empty());
   BOOST_CHECK_EQUAL(table.size(), 1u);
 
   /* a particle that left this rank is still known to its local partners */
@@ -208,9 +211,10 @@ BOOST_AUTO_TEST_CASE(remove_bonds_of) {
   table.insert(7, buffer);
   BOOST_CHECK_EQUAL(table.size(), 1u);
   BOOST_CHECK_EQUAL(table.n_particles(), 2u);
-  BOOST_CHECK((as_tuples(table.view(7)) == std::vector<Tuple>{{0, {6, 7}}}));
+  BOOST_CHECK(
+      (as_values(table.bonds_of(7)) == std::vector<Value>{{0, {6, 7}}}));
   BOOST_CHECK_EQUAL(table.remove_bonds_of(6), 1u);
-  BOOST_CHECK(table.view(7).empty());
+  BOOST_CHECK(table.bonds_of(7).empty());
 }
 
 BOOST_AUTO_TEST_CASE(extract_and_insert) {
@@ -222,31 +226,31 @@ BOOST_AUTO_TEST_CASE(extract_and_insert) {
   add(rank_a, 0, {3, 4}, {3});
   add(rank_b, 0, {3, 4}, {4});
   add(rank_b, 0, {4, 9}, {4});
-  auto const bonds_of_2 = as_tuples(rank_a.view(2));
-  auto const bonds_of_3 = as_tuples(rank_a.view(3));
+  auto const bonds_of_2 = as_values(rank_a.bonds_of(2));
+  auto const bonds_of_3 = as_values(rank_a.bonds_of(3));
 
   /* particles 3 and 2 move from A to B, in one message */
   std::vector<int> buffer;
   rank_a.extract(3, buffer);
   rank_a.extract(2, buffer);
-  BOOST_CHECK(rank_a.view(2).empty());
-  BOOST_CHECK(rank_a.view(3).empty());
+  BOOST_CHECK(rank_a.bonds_of(2).empty());
+  BOOST_CHECK(rank_a.bonds_of(3).empty());
   /* A keeps the bonds of particle 1 only */
-  BOOST_CHECK((as_tuples(rank_a.view(1)) ==
-               std::vector<Tuple>{{0, {1, 2}}, {1, {2, 1, 3}}}));
+  BOOST_CHECK((as_values(rank_a.bonds_of(1)) ==
+               std::vector<Value>{{0, {1, 2}}, {1, {2, 1, 3}}}));
   BOOST_CHECK_EQUAL(rank_a.size(), 2u);
 
   auto rest = std::span<const int>(buffer);
   rest = rank_b.insert(3, rest);
   rest = rank_b.insert(2, rest);
   BOOST_CHECK(rest.empty());
-  BOOST_CHECK((as_tuples(rank_b.view(2)) == bonds_of_2));
-  BOOST_CHECK((as_tuples(rank_b.view(3)) == bonds_of_3));
+  BOOST_CHECK((as_values(rank_b.bonds_of(2)) == bonds_of_2));
+  BOOST_CHECK((as_values(rank_b.bonds_of(3)) == bonds_of_3));
   /* bonds already stored on B, or brought by both particles, are shared */
   BOOST_CHECK_EQUAL(rank_b.size(), 4u);
   BOOST_CHECK_EQUAL(n_live_rows(rank_b), 4u);
-  BOOST_CHECK((as_tuples(rank_b.view(4)) ==
-               std::vector<Tuple>{{0, {3, 4}}, {0, {4, 9}}}));
+  BOOST_CHECK((as_values(rank_b.bonds_of(4)) ==
+               std::vector<Value>{{0, {3, 4}}, {0, {4, 9}}}));
 
   /* a particle without bonds */
   std::vector<int> empty;
@@ -258,9 +262,9 @@ BOOST_AUTO_TEST_CASE(extract_and_insert) {
   /* a copy does not remove the bonds */
   std::vector<int> copy;
   rank_b.copy_to(2, copy);
-  BOOST_CHECK_EQUAL(rank_b.view(2).size(), 2u);
+  BOOST_CHECK_EQUAL(rank_b.bonds_of(2).size(), 2u);
   other.insert(2, copy);
-  BOOST_CHECK((as_tuples(other.view(2)) == bonds_of_2));
+  BOOST_CHECK((as_values(other.bonds_of(2)) == bonds_of_2));
 }
 
 BOOST_AUTO_TEST_CASE(many_bonds) {
@@ -271,12 +275,12 @@ BOOST_AUTO_TEST_CASE(many_bonds) {
     table.add(0, std::vector<int>{0, i}, std::vector<int>{0, i});
   }
   BOOST_CHECK_EQUAL(table.size(), static_cast<std::size_t>(n_arms));
-  BOOST_CHECK_EQUAL(table.view(0).size(), static_cast<std::size_t>(n_arms));
-  BOOST_CHECK_EQUAL(table.view(17).size(), 1u);
+  BOOST_CHECK_EQUAL(table.bonds_of(0).size(), static_cast<std::size_t>(n_arms));
+  BOOST_CHECK_EQUAL(table.bonds_of(17).size(), 1u);
   BOOST_CHECK(table.contains(0, std::vector<int>{0, n_arms}));
   BOOST_CHECK(table.remove(0, std::vector<int>{0, 1}));
   BOOST_CHECK_EQUAL(table.size(), static_cast<std::size_t>(n_arms - 1));
-  BOOST_CHECK(table.view(1).empty());
+  BOOST_CHECK(table.bonds_of(1).empty());
 }
 
 BOOST_AUTO_TEST_CASE(malformed_input) {
@@ -315,10 +319,11 @@ BOOST_AUTO_TEST_CASE(remove_after_forget_and_readd) {
   table.forget_particle(2);
   add(table, 1, {2, 3}, {2, 3});
   BOOST_CHECK(remove(table, 0, {1, 2}));
-  BOOST_CHECK(table.view(1).empty());
-  BOOST_CHECK((as_tuples(table.view(2)) == std::vector<Tuple>{{1, {2, 3}}}));
-  BOOST_CHECK((as_tuples(table.view(3)) ==
-               std::vector<Tuple>{{0, {2, 3}}, {1, {2, 3}}}));
+  BOOST_CHECK(table.bonds_of(1).empty());
+  BOOST_CHECK(
+      (as_values(table.bonds_of(2)) == std::vector<Value>{{1, {2, 3}}}));
+  BOOST_CHECK((as_values(table.bonds_of(3)) ==
+               std::vector<Value>{{0, {2, 3}}, {1, {2, 3}}}));
 }
 
 BOOST_AUTO_TEST_CASE(migration) {
@@ -330,14 +335,15 @@ BOOST_AUTO_TEST_CASE(migration) {
   std::vector<int> buffer;
   BondMigration{rank_a}.pack(2, buffer);
   /* the bonds of particle 1 stay on rank A */
-  BOOST_CHECK(rank_a.view(2).empty());
-  BOOST_CHECK((as_tuples(rank_a.view(1)) == std::vector<Tuple>{{0, {1, 2}}}));
+  BOOST_CHECK(rank_a.bonds_of(2).empty());
+  BOOST_CHECK(
+      (as_values(rank_a.bonds_of(1)) == std::vector<Value>{{0, {1, 2}}}));
   auto const rest = BondMigration{rank_b}.unpack(2, buffer);
   BOOST_CHECK(rest.empty());
   /* the bond (2, 3) is not duplicated on rank B; the bonds of particle 2
    * keep the order in which they were sent */
-  BOOST_CHECK((as_tuples(rank_b.view(2)) ==
-               std::vector<Tuple>{{0, {1, 2}}, {1, {2, 3}}}));
+  BOOST_CHECK((as_values(rank_b.bonds_of(2)) ==
+               std::vector<Value>{{0, {1, 2}}, {1, {2, 3}}}));
   BOOST_CHECK_EQUAL(rank_b.size(), 2u);
 }
 
@@ -354,16 +360,16 @@ BOOST_AUTO_TEST_CASE(compaction) {
     }
   }
   BOOST_CHECK(table.should_compact());
-  auto const before = as_tuples(table.view(10));
+  auto const before = as_values(table.bonds_of(10));
   table.compact();
   BOOST_CHECK(not table.should_compact());
   BOOST_CHECK_EQUAL(table.rows().size(), table.size());
   BOOST_CHECK_EQUAL(table.size(), static_cast<std::size_t>(n / 10));
   /* the bonds are still found from every participant */
-  BOOST_CHECK((as_tuples(table.view(10)) == before));
+  BOOST_CHECK((as_values(table.bonds_of(10)) == before));
   BOOST_CHECK(table.contains(0, std::vector<int>{4990, 4991}));
   BOOST_CHECK(remove(table, 0, {4990, 4991}));
-  BOOST_CHECK(table.view(4991).empty());
+  BOOST_CHECK(table.bonds_of(4991).empty());
   add(table, 0, {7, 8}, {7, 8});
   BOOST_CHECK_EQUAL(table.size(), static_cast<std::size_t>(n / 10));
 }

@@ -45,14 +45,17 @@ inline constexpr std::size_t max_bond_particles = 4u;
  * participating particles in creation order. The first particle is the
  * owner of the bond: the bond is evaluated on the MPI rank where the owner
  * resides.
+ *
+ * The view doesn't own the particle ids: it must not outlive the
+ * @ref BondRow or buffer it refers to. Use @ref BondValue to keep a bond.
  */
-class BondRecord {
+class BondView {
   int m_bond_id = -1;
   std::span<const int> m_ids;
 
 public:
-  BondRecord() = default;
-  BondRecord(int bond_id, std::span<const int> particle_ids)
+  BondView() = default;
+  BondView(int bond_id, std::span<const int> particle_ids)
       : m_bond_id(bond_id), m_ids(particle_ids) {}
 
   /** @brief Key of the bonded interaction. */
@@ -70,7 +73,10 @@ public:
   }
 };
 
-/** @brief One bond in a @ref BondTable. */
+/**
+ * @brief Storage of one bond in a @ref BondTable: a fixed-size slot, free
+ * when @ref bond_id is negative, so that freed rows can be reused.
+ */
 struct BondRow {
   /** @brief Key of the bonded interaction, negative for a free row. */
   int bond_id = -1;
@@ -83,7 +89,8 @@ struct BondRow {
 
   bool is_free() const { return bond_id < 0; }
   std::span<const int> particle_ids() const { return {ids.data(), n}; }
-  BondRecord record() const { return {bond_id, particle_ids()}; }
+  /** @brief The bond, as a view on this row. */
+  BondView view() const { return {bond_id, particle_ids()}; }
   /** @brief Bits of the positions at which a particle participates. */
   std::uint16_t mask_of(int pid) const {
     std::uint16_t mask = 0u;
@@ -105,7 +112,7 @@ struct BondRow {
  */
 namespace BondEncoding {
 /** @brief Append a bond to a buffer. */
-inline void append(std::vector<int> &buffer, BondRecord const &bond) {
+inline void append(std::vector<int> &buffer, BondView const &bond) {
   auto const ids = bond.particle_ids();
   buffer.push_back(bond.bond_id());
   buffer.push_back(static_cast<int>(ids.size()));
@@ -118,7 +125,7 @@ inline void append(std::vector<int> &buffer, BondRecord const &bond) {
  * @throw std::invalid_argument if the buffer does not start with a valid
  *        bond.
  */
-inline std::pair<BondRecord, std::span<const int>>
+inline std::pair<BondView, std::span<const int>>
 read(std::span<const int> buffer) {
   if (buffer.size() < 2u or buffer[0] < 0 or buffer[1] < 1 or
       static_cast<std::size_t>(buffer[1]) > max_bond_particles or
@@ -126,7 +133,7 @@ read(std::span<const int> buffer) {
     throw std::invalid_argument("Malformed bond data");
   }
   auto const n = static_cast<std::size_t>(buffer[1]);
-  return {BondRecord{buffer[0], buffer.subspan(2u, n)}, buffer.subspan(2u + n)};
+  return {BondView{buffer[0], buffer.subspan(2u, n)}, buffer.subspan(2u + n)};
 }
 } // namespace BondEncoding
 
@@ -168,16 +175,19 @@ private:
   std::vector<RowIndex> m_free_row_indices;
   /** @brief For every local particle, the indices of the rows it
    *  participates in, in the order it became a local participant of them. */
-  RowIndexMap m_local_row_indices;
+  RowIndexMap m_local_id_to_row_indices;
   /** @brief For every particle residing on another rank, the indices of the
    *  rows it participates in. */
-  RowIndexMap m_remote_row_indices;
+  RowIndexMap m_remote_id_to_row_indices;
 
   inline static std::vector<RowIndex> const no_row_indices{};
 
+  /** @brief Indices of the rows a local particle participates in; empty for
+   *  a particle residing on another rank or without bonds. */
   std::vector<RowIndex> const &row_indices_of(int pid) const {
-    auto const it = m_local_row_indices.find(pid);
-    return (it == m_local_row_indices.end()) ? no_row_indices : it->second;
+    auto const it = m_local_id_to_row_indices.find(pid);
+    return (it == m_local_id_to_row_indices.end()) ? no_row_indices
+                                                   : it->second;
   }
 
   /** @brief Call @p f once for every distinct participant of a row. */
@@ -220,8 +230,9 @@ private:
     // every participant of a stored bond lists it in exactly one of the two
     // maps: search the participant with the fewest rows
     auto const &remote_row_indices_of = [this](int pid) -> auto const & {
-      auto const it = m_remote_row_indices.find(pid);
-      return (it == m_remote_row_indices.end()) ? no_row_indices : it->second;
+      auto const it = m_remote_id_to_row_indices.find(pid);
+      return (it == m_remote_id_to_row_indices.end()) ? no_row_indices
+                                                      : it->second;
     };
     if (ids.empty()) {
       return std::nullopt;
@@ -239,7 +250,7 @@ private:
     for (auto const *row_indices :
          {&row_indices_of(best), &remote_row_indices_of(best)}) {
       for (auto const row_idx : *row_indices) {
-        if (m_rows[row_idx].record().matches(bond_id, ids)) {
+        if (m_rows[row_idx].view().matches(bond_id, ids)) {
           return row_idx;
         }
       }
@@ -248,7 +259,7 @@ private:
   }
 
   /** @brief Create a row with no local participant yet and return its
-   *  index. The caller must then call @c set_local() for each participant
+   *  index. The caller must then call @c mark_local() for each participant
    *  residing on this rank. */
   RowIndex new_row(int bond_id, std::span<const int> ids) {
     assert(bond_id >= 0);
@@ -268,36 +279,36 @@ private:
     row.ids = {};
     std::ranges::copy(ids, row.ids.begin());
     for_each_distinct(
-        row, [&](int pid) { push(m_remote_row_indices, pid, row_idx); });
+        row, [&](int pid) { push(m_remote_id_to_row_indices, pid, row_idx); });
     return row_idx;
   }
 
   /** @brief Mark a participant of a row as residing on this rank. */
-  void set_local(int pid, RowIndex row_idx) {
+  void mark_local(int pid, RowIndex row_idx) {
     auto &row = m_rows[row_idx];
     auto const mask = row.mask_of(pid);
     if (mask == 0u or (row.local_mask & mask) != 0u) {
       return; // not a participant, or already local
     }
     row.local_mask = static_cast<std::uint16_t>(row.local_mask | mask);
-    pop(m_remote_row_indices, pid, row_idx);
-    push(m_local_row_indices, pid, row_idx);
+    pop(m_remote_id_to_row_indices, pid, row_idx);
+    push(m_local_id_to_row_indices, pid, row_idx);
   }
 
   /** @brief Mark a participant of a row as residing on another rank; free
    *  the row when no participant remains on this rank. */
-  void clear_local(int pid, RowIndex row_idx) {
+  void mark_remote(int pid, RowIndex row_idx) {
     auto &row = m_rows[row_idx];
     auto const mask = row.mask_of(pid);
     if ((row.local_mask & mask) == 0u) {
       return; // the particle is not a local participant of this row
     }
     row.local_mask = static_cast<std::uint16_t>(row.local_mask & ~mask);
-    pop(m_local_row_indices, pid, row_idx);
+    pop(m_local_id_to_row_indices, pid, row_idx);
     if (row.local_mask == 0u) {
       free_row(row_idx);
     } else {
-      push(m_remote_row_indices, pid, row_idx);
+      push(m_remote_id_to_row_indices, pid, row_idx);
     }
   }
 
@@ -305,26 +316,53 @@ private:
   void free_row(RowIndex row_idx) {
     auto &row = m_rows[row_idx];
     for_each_distinct(row, [&](int pid) {
-      pop(row.is_local(pid) ? m_local_row_indices : m_remote_row_indices, pid,
-          row_idx);
+      pop(row.is_local(pid) ? m_local_id_to_row_indices
+                            : m_remote_id_to_row_indices,
+          pid, row_idx);
     });
     row.bond_id = -1;
     row.local_mask = 0u;
     m_free_row_indices.push_back(row_idx);
   }
 
+  /** @brief Index of the row of a bond; a new row with no local participant
+   *  if the bond is not stored yet. */
+  RowIndex find_or_create_row(BondView const &bond) {
+    auto const row_idx = find_row_index(bond.bond_id(), bond.particle_ids());
+    return row_idx ? *row_idx : new_row(bond.bond_id(), bond.particle_ids());
+  }
+
+  /**
+   * @brief Call @p f for each bond of a buffer in the format of
+   * @ref BondEncoding.
+   * @param n_bonds  Number of bonds to read.
+   * @param bonds    Buffer starting with the first bond.
+   * @param f        Callable <tt>void(BondView const &)</tt>.
+   * @return the rest of the buffer, after the last bond read.
+   */
+  template <typename F>
+  static std::span<const int>
+  for_each_encoded(int n_bonds, std::span<const int> bonds, F &&f) {
+    for (int i = 0; i < n_bonds; ++i) {
+      auto const [bond, next] = BondEncoding::read(bonds);
+      f(bond);
+      bonds = next;
+    }
+    return bonds;
+  }
+
 public:
   /** @brief All bonds a local particle participates in, owned or not, in
    *  insertion order. */
-  auto view(int pid) const {
+  auto bonds_of(int pid) const {
     return row_indices_of(pid) |
            std::views::transform(
-               [this](RowIndex row_idx) { return m_rows[row_idx].record(); });
+               [this](RowIndex row_idx) { return m_rows[row_idx].view(); });
   }
 
   /** @brief The bonds a local particle owns, in insertion order. */
   auto owned(int pid) const {
-    return view(pid) | std::views::filter([pid](BondRecord const &bond) {
+    return bonds_of(pid) | std::views::filter([pid](BondView const &bond) {
              return bond.owner_id() == pid;
            });
   }
@@ -341,13 +379,13 @@ public:
   std::size_t size() const { return m_rows.size() - m_free_row_indices.size(); }
   bool empty() const { return size() == 0u; }
   /** @brief Number of local particles with bonds. */
-  std::size_t n_particles() const { return m_local_row_indices.size(); }
+  std::size_t n_particles() const { return m_local_id_to_row_indices.size(); }
 
   void clear() {
     m_rows.clear();
     m_free_row_indices.clear();
-    m_local_row_indices.clear();
-    m_remote_row_indices.clear();
+    m_local_id_to_row_indices.clear();
+    m_remote_id_to_row_indices.clear();
   }
 
   /** @brief Whether most rows are free, see @ref compact(). */
@@ -369,7 +407,8 @@ public:
     m_rows.resize(n_live);
     m_rows.shrink_to_fit();
     m_free_row_indices.clear();
-    for (auto *map : {&m_local_row_indices, &m_remote_row_indices}) {
+    for (auto *map :
+         {&m_local_id_to_row_indices, &m_remote_id_to_row_indices}) {
       for (auto &[pid, row_indices] : *map) {
         for (auto &row_idx : row_indices) {
           row_idx = new_row_indices[row_idx];
@@ -394,7 +433,7 @@ public:
     }
     auto const row_idx = new_row(bond_id, ids);
     for (auto const pid : local_pids) {
-      set_local(pid, row_idx);
+      mark_local(pid, row_idx);
     }
   }
 
@@ -414,13 +453,13 @@ public:
   /**
    * @brief Remove the bonds of a local particle accepted by a predicate.
    * @param pid   Local particle.
-   * @param pred  Callable <tt>bool(BondRecord const &)</tt>.
+   * @param pred  Callable <tt>bool(BondView const &)</tt>.
    * @return number of removed bonds.
    */
   template <typename Pred> std::size_t remove_if(int pid, Pred &&pred) {
     std::vector<RowIndex> selected;
     for (auto const row_idx : row_indices_of(pid)) {
-      if (pred(m_rows[row_idx].record())) {
+      if (pred(m_rows[row_idx].view())) {
         selected.push_back(row_idx);
       }
     }
@@ -435,17 +474,18 @@ public:
    * on this rank or not, that are accepted by a predicate. Calling this on
    * all ranks removes the bonds everywhere, without communication.
    * @param pid   Particle.
-   * @param pred  Callable <tt>bool(BondRecord const &)</tt>.
+   * @param pred  Callable <tt>bool(BondView const &)</tt>.
    * @return number of removed bonds.
    */
   template <typename Pred>
   std::size_t remove_bonds_of_if(int pid, Pred &&pred) {
     std::vector<RowIndex> selected;
     // a row is listed under a participant in one of the maps only
-    for (auto const *map : {&m_local_row_indices, &m_remote_row_indices}) {
+    for (auto const *map :
+         {&m_local_id_to_row_indices, &m_remote_id_to_row_indices}) {
       if (auto const it = map->find(pid); it != map->end()) {
         for (auto const row_idx : it->second) {
-          if (pred(m_rows[row_idx].record())) {
+          if (pred(m_rows[row_idx].view())) {
             selected.push_back(row_idx);
           }
         }
@@ -464,7 +504,7 @@ public:
    * @return number of removed bonds.
    */
   std::size_t remove_bonds_of(int pid) {
-    return remove_bonds_of_if(pid, [](BondRecord const &) { return true; });
+    return remove_bonds_of_if(pid, [](BondView const &) { return true; });
   }
 
   /** @brief Forget a particle that no longer resides on this rank. The
@@ -472,7 +512,7 @@ public:
   void forget_particle(int pid) {
     auto const row_indices = row_indices_of(pid);
     for (auto const row_idx : row_indices) {
-      clear_local(pid, row_idx);
+      mark_remote(pid, row_idx);
     }
   }
 
@@ -493,7 +533,7 @@ public:
     auto const &row_indices = row_indices_of(pid);
     buffer.push_back(static_cast<int>(row_indices.size()));
     for (auto const row_idx : row_indices) {
-      BondEncoding::append(buffer, m_rows[row_idx].record());
+      BondEncoding::append(buffer, m_rows[row_idx].view());
     }
   }
 
@@ -515,28 +555,19 @@ public:
     }
     auto const n_bonds = buffer[0];
     auto const bonds = buffer.subspan(1u);
-    // validate all bonds first; a bond the particle doesn't participate in
-    // would never be freed
-    auto rest = bonds;
-    for (int i = 0; i < n_bonds; ++i) {
-      auto const [bond, next] = BondEncoding::read(rest);
+    // validate all bonds first: a bond the particle doesn't participate in
+    // would never be freed, and a malformed buffer must leave the table
+    // unchanged
+    auto const rest = for_each_encoded(n_bonds, bonds, [pid](auto const &bond) {
       if (not bond.has_participant(pid)) {
         throw std::invalid_argument("Malformed bond data");
       }
-      rest = next;
-    }
-    // then store them
-    buffer = bonds;
-    for (int i = 0; i < n_bonds; ++i) {
-      auto const [bond, next] = BondEncoding::read(buffer);
-      buffer = next;
-      // the bond is stored already if the particle had not left, or if a
-      // partner resides on this rank
-      auto const row_idx = find_row_index(bond.bond_id(), bond.particle_ids());
-      set_local(pid, row_idx ? *row_idx
-                             : new_row(bond.bond_id(), bond.particle_ids()));
-    }
-    assert(buffer.data() == rest.data());
-    return buffer;
+    });
+    // then mark the particle local in the row of each of its bonds; the row
+    // exists already if a partner resides on this rank
+    for_each_encoded(n_bonds, bonds, [this, pid](auto const &bond) {
+      mark_local(pid, find_or_create_row(bond));
+    });
+    return rest;
   }
 };

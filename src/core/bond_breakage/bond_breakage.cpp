@@ -164,7 +164,7 @@ public:
     // ranks, so that the bonds are removed on every rank that stores them.
     auto const id1 = d.particle_id_1;
     auto const id2 = d.particle_id_2;
-    auto const connects = [id1, id2](BondRecord const &bond) {
+    auto const connects = [id1, id2](BondView const &bond) {
       auto const ids = bond.particle_ids();
       return ids.size() == 2u and ((ids[0] == id1 and ids[1] == id2) or
                                    (ids[0] == id2 and ids[1] == id1));
