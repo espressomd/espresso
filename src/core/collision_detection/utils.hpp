@@ -135,6 +135,8 @@ make_global_collision_queue(std::vector<CollisionPair> const &collision_queue) {
  * Collective: must be called on all ranks with the same queue.
  *
  * @param[in] global_queue  Queue from @ref make_global_collision_queue().
+ * @param[in,out] system    System whose bonds are updated.
+ * @param[in] bond_id       Bonded interaction used to bind the centers.
  */
 inline void add_bind_centers(std::vector<CollisionPair> const &global_queue,
                              System::System &system, int bond_id) {

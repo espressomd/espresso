@@ -48,7 +48,7 @@
 #include <vector>
 
 /**
- * @brief A bond that owns its particle ids, unlike @ref BondView: it can be
+ * @brief A bond that owns its particle ids, unlike @ref BondView, so it can be
  * kept, compared and communicated, e.g. between MPI ranks.
  */
 struct BondValue {

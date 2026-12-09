@@ -66,7 +66,6 @@
 #include <mpi.h>
 
 #include <algorithm>
-#include <cassert>
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
@@ -196,9 +195,9 @@ static unsigned long mpi_calculate_file_offset(unsigned long n_items) {
  */
 static void dump_info(std::string const &fn, unsigned fields,
                       BondedInteractionsMap const &bonded_ias) {
-  // MPI-IO requires consecutive bond ids
-  auto const nbonds = bonded_ias.size();
-  assert(static_cast<std::size_t>(bonded_ias.get_next_key()) == nbonds);
+  // bond ids need not be consecutive (bonded interactions can be removed):
+  // store one entry per bond id, with -1 for ids that are not in use
+  auto const nbonds = static_cast<std::size_t>(bonded_ias.get_next_key());
 
   FILE *f = fopen(fn.c_str(), "wb");
   if (!f) {
@@ -206,12 +205,12 @@ static void dump_info(std::string const &fn, unsigned fields,
   }
   std::vector<int> npartners;
   bool success = (fwrite(&fields, sizeof(fields), 1u, f) == 1);
-  // Pack the number of partners. This is needed to interpret the bond IntList.
+  // Pack the number of partners of each bond id.
   npartners.reserve(nbonds);
   for (int bond_id = 0; bond_id < bonded_ias.get_next_key(); ++bond_id) {
-    if (bonded_ias.contains(bond_id)) {
-      npartners.emplace_back(number_of_partners(*bonded_ias.at(bond_id)));
-    }
+    npartners.emplace_back(bonded_ias.contains(bond_id)
+                               ? number_of_partners(*bonded_ias.at(bond_id))
+                               : -1);
   }
   success &= fwrite(&nbonds, sizeof(std::size_t), 1u, f) == 1;
   success &= fwrite(npartners.data(), sizeof(int), nbonds, f) == nbonds;

@@ -74,7 +74,7 @@ public:
 };
 
 /**
- * @brief Storage of one bond in a @ref BondTable: a fixed-size slot, free
+ * @brief Storage of one bond in a @ref BondTable. It is a fixed-size slot, free
  * when @ref bond_id is negative, so that freed rows can be reused.
  */
 struct BondRow {
