@@ -94,6 +94,30 @@ void check_not_empty(std::span<const int> particle_ids) {
     throw std::invalid_argument("At least one particle is required");
   }
 }
+
+/**
+ * @brief Check that no bond appears twice in a batch, since a bond is
+ * stored at most once. Needs no communication.
+ * @throw std::runtime_error naming the first repeated bond.
+ */
+void check_no_bond_twice(std::span<BondView const> bonds) {
+  std::vector<BondView> sorted(bonds.begin(), bonds.end());
+  std::ranges::sort(sorted, [](BondView const &a, BondView const &b) {
+    return a.bond_id() != b.bond_id() ? a.bond_id() < b.bond_id()
+                                      : std::ranges::lexicographical_compare(
+                                            a.particle_ids(), b.particle_ids());
+  });
+  auto const twice = std::ranges::adjacent_find(
+      sorted, [](BondView const &a, BondView const &b) {
+        return a.matches(b.bond_id(), b.particle_ids());
+      });
+  if (twice != sorted.end()) {
+    throw std::runtime_error(
+        "Bond " + std::to_string(twice->bond_id()) + " with partners " +
+        format_ids(twice->partner_ids()) + " appears twice for particle " +
+        std::to_string(twice->owner_id()));
+  }
+}
 } // namespace
 
 void add_bond(System::System &system, int bond_id,
@@ -138,6 +162,14 @@ void replace_owned_bonds(
       new_bonds.emplace_back(bond_ids[i][j], std::move(particle_ids));
     }
   }
+  // the old bonds of the particles are replaced, so only the new bonds can
+  // collide with each other
+  std::vector<BondView> views;
+  views.reserve(new_bonds.size());
+  for (auto const &[bond_id, particle_ids] : new_bonds) {
+    views.emplace_back(bond_id, particle_ids);
+  }
+  check_no_bond_twice(views);
   check_particles_exist(system, all_ids);
   remove_owned_bonds(system, pids);
   for (auto const &[bond_id, particle_ids] : new_bonds) {
@@ -232,23 +264,7 @@ void check_batch_can_be_added(System::System const &system,
   auto const duplicates = std::ranges::unique(unique_ids);
   unique_ids.erase(duplicates.begin(), duplicates.end());
   check_particles_exist(system, unique_ids);
-  // no bond twice in the batch
-  std::vector<BondView> sorted(bonds.begin(), bonds.end());
-  std::ranges::sort(sorted, [](BondView const &a, BondView const &b) {
-    return a.bond_id() != b.bond_id() ? a.bond_id() < b.bond_id()
-                                      : std::ranges::lexicographical_compare(
-                                            a.particle_ids(), b.particle_ids());
-  });
-  auto const twice = std::ranges::adjacent_find(
-      sorted, [](BondView const &a, BondView const &b) {
-        return a.matches(b.bond_id(), b.particle_ids());
-      });
-  if (twice != sorted.end()) {
-    throw std::runtime_error(
-        "Bond " + std::to_string(twice->bond_id()) + " with partners " +
-        format_ids(twice->partner_ids()) + " appears twice for particle " +
-        std::to_string(twice->owner_id()));
-  }
+  check_no_bond_twice(bonds);
   // one collective for the bonds that already exist: their owners know
   auto const exists_here = [&system](BondView const &bond) {
     return local_particle(system, bond.owner_id()) != nullptr and

@@ -1264,7 +1264,16 @@ class ParticleList(ScriptInterfaceHelper):
 
     def _place_new_particle(self, p_dict):
         p, bonds = self._create_new_particle(p_dict)
-        self._add_bonds_to_new_particle(p, bonds)
+        # The bond partners must exist already: to bond to a particle that
+        # is created later, add both in the same call. If a bond is
+        # rejected, the particle is removed again together with the bonds
+        # added so far, so that the call adds the particle with all its
+        # bonds or nothing.
+        try:
+            self._add_bonds_to_new_particle(p, bonds)
+        except BaseException:
+            p.remove()
+            raise
         return p
 
     def _create_new_particle(self, p_dict):
@@ -1324,14 +1333,24 @@ class ParticleList(ScriptInterfaceHelper):
         # their allocations with the particle storage on the heap, which
         # degrades the memory locality of the particles for the rest of
         # the simulation.
+        # If a particle or a bond is rejected, the particles created so far
+        # are removed again, so that the call adds all particles with all
+        # their bonds or nothing.
         pending_bonds = []
-        for i in range(n_parts):
-            p_dict = {k: v[i] for k, v in p_list_dict.items()}
-            _, bonds = self._create_new_particle(p_dict)
-            if bonds:
-                pending_bonds.append((int(p_dict["id"]), bonds))
-        if pending_bonds:
-            self._add_pending_bonds(pending_bonds)
+        created = []
+        try:
+            for i in range(n_parts):
+                p_dict = {k: v[i] for k, v in p_list_dict.items()}
+                _, bonds = self._create_new_particle(p_dict)
+                created.append(int(p_dict["id"]))
+                if bonds:
+                    pending_bonds.append((int(p_dict["id"]), bonds))
+            if pending_bonds:
+                self._add_pending_bonds(pending_bonds)
+        except BaseException:
+            for p_id in created:
+                self.by_id(p_id).remove()
+            raise
 
         # Return slice of added particles
         return self.by_ids(p_list_dict["id"])

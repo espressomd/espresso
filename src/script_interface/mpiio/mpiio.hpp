@@ -74,7 +74,9 @@ public:
       auto const system_si = m_system.lock();
       auto &system = system_si->get_system();
       auto &cell_structure = *system.cell_structure;
-      Mpiio::mpi_mpiio_common_read(prefix.string(), fields, cell_structure);
+      auto const &bonded_ias = *system.bonded_ias;
+      Mpiio::mpi_mpiio_common_read(prefix.string(), fields, bonded_ias,
+                                   cell_structure);
     }
 
     return {};

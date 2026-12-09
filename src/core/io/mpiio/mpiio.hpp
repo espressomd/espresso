@@ -80,9 +80,11 @@ void mpi_mpiio_common_write(std::string const &prefix, unsigned fields,
  *
  * @param prefix Filepath prefix.
  * @param fields Specifier for which fields to read.
- * @param cell_structure Bonds to serialize.
+ * @param bonded_ias The bonded interactions the bonds in the file must use.
+ * @param cell_structure Cell structure receiving the particles and bonds.
  */
 void mpi_mpiio_common_read(std::string const &prefix, unsigned fields,
+                           BondedInteractionsMap const &bonded_ias,
                            CellStructure &cell_structure);
 
 } // namespace Mpiio

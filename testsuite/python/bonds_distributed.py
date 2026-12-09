@@ -273,8 +273,44 @@ class DistributedBonds(ut.TestCase):
             self.system.part.add(
                 pos=[[1., 1., 1.], [2., 2., 2.]],
                 bonds=[[(self.harmonic, 0), (self.harmonic, 0)], []])
-        self.assertEqual(len(self.system.part), n + 2)
+        # the new particles are removed again
+        self.assertEqual(len(self.system.part), n)
         self.assertEqual(self.owned_bonds(), [])
+
+    def test_bulk_part_add_is_all_or_nothing(self):
+        n = self.n_part
+        owned_before = self.owned_bonds()
+        # the second particle refers to a particle that doesn't exist
+        with self.assertRaisesRegex(RuntimeError, "does not exist"):
+            self.system.part.add(
+                pos=[[1., 1., 1.], [2., 2., 2.]],
+                bonds=[[(self.harmonic, 0)], [(self.harmonic, 9999)]])
+        self.assertEqual(len(self.system.part), n)
+        self.assertEqual(self.owned_bonds(), owned_before)
+        # a rejected particle property also removes the particles created
+        # before it, but no particle that existed already
+        with self.assertRaisesRegex(Exception, "already exists"):
+            self.system.part.add(id=[n, 0], pos=[[1., 1., 1.], [2., 2., 2.]])
+        self.assertEqual(len(self.system.part), n)
+        self.assertTrue(self.system.part.exists(0))
+
+    def test_single_part_add_is_all_or_nothing(self):
+        n = self.n_part
+        owned_before = self.owned_bonds()
+        # the first bond is valid, the second refers to a missing particle:
+        # the particle is removed again, together with its first bond
+        with self.assertRaisesRegex(RuntimeError, "does not exist"):
+            self.system.part.add(
+                id=n, pos=[1., 1., 1.],
+                bonds=[(self.harmonic, 0), (self.harmonic, n + 1)])
+        self.assertEqual(len(self.system.part), n)
+        self.assertFalse(self.system.part.exists(n))
+        self.assertEqual(self.owned_bonds(), owned_before)
+        # to bond to a particle created later, both are added in one call
+        self.system.part.add(id=[n, n + 1], pos=[[1., 1., 1.], [2., 2., 2.]],
+                             bonds=[[(self.harmonic, n + 1)], []])
+        self.assertEqual(self.system.part.by_id(n).bonds,
+                         ((self.harmonic, n + 1),))
 
     def test_slice_setter_and_removal_across_ranks(self):
         self.add_chain_bonds()

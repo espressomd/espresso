@@ -380,6 +380,13 @@ class ParticleSliceTest(ut.TestCase):
             self.p2p3.delete_bond((fene, 0))
         self.assertEqual(self.all_partcls.bonds, [(), (), (), ()])
 
+        # adding a bond to an empty slice does nothing
+        empty_slice = self.system.part.select(type=12345)
+        self.assertEqual(len(empty_slice), 0)
+        with self.assertWarns(FutureWarning):
+            empty_slice.add_bond((fene, 0))
+        self.assertEqual(self.all_partcls.bonds, [(), (), (), ()])
+
         b = [[[fene, 0], [fene, 1]], [[fene, 0], [fene, 1]]]
         self.p2p3.bonds = b
         self.all_partcls.delete_all_bonds()

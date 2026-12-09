@@ -1575,6 +1575,10 @@ def _add_bonds(bond, ids, batch_size=1 << 16):
 
     """
     ids = np.asarray(ids, dtype=int)
+    if len(ids) == 0:
+        # no bonds, e.g. from an empty particle slice; rows of zero
+        # particles are left to the core, which rejects them
+        return
     n_particles = ids.shape[1]
     for start in range(0, ids.shape[0], batch_size):
         batch = ids[start:start + batch_size]

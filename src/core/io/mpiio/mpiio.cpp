@@ -71,6 +71,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -416,7 +417,36 @@ read_prefs(const std::string &fn, int rank, int size,
   return {pref, nlocalpart};
 }
 
+/**
+ * @brief Whether every bond of a particle's block of bonds uses a defined
+ * bonded interaction with a matching number of partners.
+ *
+ * @param block      The number of bonds, then the bonds in the format of
+ *                   @ref BondEncoding.
+ * @param bonded_ias The bonded interactions.
+ * @throw std::invalid_argument if the block is malformed.
+ */
+static bool uses_known_bonded_ias(std::span<const int> block,
+                                  BondedInteractionsMap const &bonded_ias) {
+  if (block.empty() or block[0] < 0) {
+    throw std::invalid_argument("Malformed bond data");
+  }
+  auto rest = block.subspan(1u);
+  for (int i = 0; i < block[0]; ++i) {
+    auto const [bond, next] = BondEncoding::read(rest);
+    if (not bonded_ias.contains(bond.bond_id()) or
+        std::cmp_not_equal(
+            bond.partner_ids().size(),
+            number_of_partners(*bonded_ias.at(bond.bond_id())))) {
+      return false;
+    }
+    rest = next;
+  }
+  return true;
+}
+
 void mpi_mpiio_common_read(const std::string &prefix, unsigned fields,
+                           BondedInteractionsMap const &bonded_ias,
                            CellStructure &cell_structure) {
   cell_structure.remove_all_particles();
 
@@ -522,12 +552,29 @@ void mpi_mpiio_common_read(const std::string &prefix, unsigned fields,
     boost::iostreams::stream<boost::iostreams::array_source> ss(src);
     boost::archive::binary_iarchive ia(ss);
 
-    // the bonds travel with the particles to their rank at the next resort
-    std::vector<int> block;
-    for (auto &p : particles) {
+    // validate the bonds of all particles before storing any, so that an
+    // invalid file leaves the bond table unchanged
+    std::vector<std::vector<int>> blocks(particles.size());
+    for (auto &block : blocks) {
       ia >> block;
+      auto known = false;
       try {
-        cell_structure.bond_table().insert(p.id(), block);
+        known = uses_known_bonded_ias(block, bonded_ias);
+      } catch (std::invalid_argument const &) {
+        fatal_error("Malformed bond file (written by an incompatible version "
+                    "of ESPResSo?)",
+                    prefix + ".bond");
+      }
+      if (not known) {
+        fatal_error("Bond file uses bonded interactions that are not defined "
+                    "or have a different number of partners",
+                    prefix + ".bond");
+      }
+    }
+    // the bonds travel with the particles to their rank at the next resort
+    for (std::size_t i = 0u; i < particles.size(); ++i) {
+      try {
+        cell_structure.bond_table().insert(particles[i].id(), blocks[i]);
       } catch (std::invalid_argument const &) {
         fatal_error("Malformed bond file (written by an incompatible version "
                     "of ESPResSo?)",

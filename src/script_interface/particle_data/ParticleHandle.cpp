@@ -655,8 +655,9 @@ Variant ParticleHandle::do_call_method(std::string const &name,
     std::vector<int> particle_ids = {m_pid};
     std::ranges::copy(partner_ids, std::back_inserter(particle_ids));
     context()->parallel_try_catch([&]() {
-      ::check_bond_shape(*get_system(), bond_id, particle_ids);
-      ::check_particles_exist(*get_system(), particle_ids);
+      // checks the shape, that the particles exist and that the bond
+      // doesn't exist yet, since a bond is stored at most once
+      ::check_bond_can_be_added(*get_system(), bond_id, particle_ids);
     });
     ::add_bond(*get_system(), bond_id, particle_ids);
     get_system()->on_particle_change();

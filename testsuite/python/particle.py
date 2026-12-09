@@ -685,6 +685,17 @@ class ParticleProperties(ut.TestCase):
         with self.assertRaisesRegex(RuntimeError, "already exists on particle"):
             self.system.bonds[harmonic].add((p2, p1))
         self.system.bonds[harmonic].remove((p2, p1))
+        # a bond is stored at most once: every interface rejects repeats
+        p2.add_verified_bond((harmonic, p1.id))
+        with self.assertRaisesRegex(RuntimeError, "already exists on particle"):
+            p2.add_verified_bond((harmonic, p1.id))
+        p2.delete_verified_bond((harmonic, p1.id))
+        with self.assertRaisesRegex(RuntimeError, "appears twice for particle"):
+            p2.update({"bonds": [(harmonic, p1.id), (harmonic, p1.id)]})
+        with self.assertRaisesRegex(RuntimeError, "appears twice for particle"):
+            self.system.part.by_ids([p2.id, p3.id]).bonds = [
+                [(harmonic, p1.id), (harmonic, p1.id)], []]
+        self.assertEqual(p2.bonds, ())
         with self.assertRaisesRegex(ValueError, r"Bond [0-9]+ needs 1 partners, got 2"):
             self.system.bonds[harmonic].add((p2, p1, p3))
         with self.assertRaisesRegex(ValueError, "include the particle 17 itself"):
