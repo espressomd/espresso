@@ -107,6 +107,12 @@ void CellStructure::clear_local_properties() {
   m_bond_state->clear();
   m_rebuild_verlet_list_cabana = true;
 }
+
+void CellStructure::invalidate_local_properties() {
+  m_bond_state->reset();
+  m_rebuild_verlet_list_cabana = true;
+}
+
 void CellStructure::reset_local_bond_lists() { m_bond_state->reset(); }
 
 void CellStructure::set_kokkos_handle(std::shared_ptr<KokkosHandle> handle) {

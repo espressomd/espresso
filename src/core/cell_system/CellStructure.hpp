@@ -986,7 +986,18 @@ public:
   auto const &get_verlet_list_cabana() const { return *m_verlet_list_cabana; }
   auto &bond_state() { return *m_bond_state; }
   auto const &bond_state() const { return *m_bond_state; }
+  /** @brief Free all local properties (Kokkos buffers and bond lists). */
   void clear_local_properties();
+  /**
+   * @brief Request a full rebuild of the local properties at the next force
+   * calculation, but keep their buffers allocated.
+   * The rebuild reuses buffers whose extents are unchanged and reallocates
+   * the others, so this is enough after a change of particle data or bonds.
+   * Freeing the buffers instead would make the rebuild allocate and
+   * zero-fill the per-thread ScatterView replicas, O(n_threads * N), and
+   * fault in fresh pages for every Cabana view.
+   */
+  void invalidate_local_properties();
   void reset_local_bond_lists();
 
   [[nodiscard]] auto is_verlet_list_cabana_rebuild_needed() const {

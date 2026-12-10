@@ -365,7 +365,7 @@ void System::on_particle_change() {
 
   /* the particle information is no longer valid */
   invalidate_fetch_cache();
-  cell_structure->clear_local_properties();
+  cell_structure->invalidate_local_properties();
 }
 
 void System::on_particle_charge_change() {
