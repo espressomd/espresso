@@ -211,14 +211,11 @@ operating system and CUDA version you are using.
 You can control the list of CUDA architectures to generate device code for.
 For example, ``CUDAARCHS="75;86" cmake .. -D ESPRESSO_BUILD_WITH_CUDA=ON``
 will generate device code for both sm_75 and sm_86 architectures.
-The CMake option ``ESPRESSO_CMAKE_CUDA_ARCHITECTURES`` achieves the same effect.
+The CMake option ``CMAKE_CUDA_ARCHITECTURES`` achieves the same effect.
 Both take a semicolon-separated list of integers. There are online resources
 to help determine which architecture match specific hardware [12]_.
 Alternatively, run ``nvidia-smi --query-gpu=name,compute_cap`` to display the exact
 compute capability of your GPU, then multiply that value by 10 to get the architecture.
-The CMake option ``CMAKE_CUDA_ARCHITECTURES`` cannot be used to set CUDA
-architectures, because it has a default value that is too old for the
-minimally required CUDA version.
 
 On Ubuntu 26.04, only GCC <= 13 can be used with nvcc 12.4.
 Alternatively, the Clang toolchain can be used.
