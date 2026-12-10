@@ -255,6 +255,16 @@ class ClusterAnalysis(ut.TestCase):
         # Unknown method should return None
         self.assertIsNone(self.cs.call_method("unknown"))
 
+    def test_analysis_for_all_pairs_bond_criterion(self):
+        self.set_two_clusters()
+        # all pairs are checked, with the bonds fetched in one go
+        bc = espressomd.pair_criteria.BondCriterion(bond_type=0)
+        self.cs.set_params(pair_criterion=bc)
+        self.cs.run_for_all_pairs()
+        self.assertEqual(len(self.cs.clusters), 1)
+        self.assertEqual(
+            self.cs.clusters[self.cs.cluster_ids()[0]].particle_ids(), [0, 1])
+
     def test_analysis_for_aperiodic_boxes(self):
         system = self.system
 

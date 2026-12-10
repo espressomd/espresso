@@ -34,6 +34,47 @@
 #include <optional>
 #include <variant>
 
+/**
+ * @brief Number of bonds processed per parallel work item.
+ *
+ * The force kernels obtain their ScatterView accessors once per chunk
+ * (see `run_range()`) instead of once per bond: on the OpenMP backend
+ * `ScatterView::access()` queries the hardware thread id, which is
+ * comparable in cost to a cheap bond force. The energy and pressure kernels
+ * are still called once per bond within each chunk.
+ */
+inline constexpr std::size_t bond_kernel_chunk_size = 128;
+
+/** @brief Number of chunks needed to cover @p n_bonds bonds. */
+constexpr std::size_t bond_kernel_n_chunks(std::size_t n_bonds) {
+  return (n_bonds + bond_kernel_chunk_size - 1) / bond_kernel_chunk_size;
+}
+
+/**
+ * @brief Adapter running a bond kernel over contiguous chunks of bonds.
+ *
+ * If the wrapped kernel provides `run_range(begin, end)`, it is used to
+ * process bonds `[begin, end)` with one set of ScatterView accessors;
+ * otherwise the kernel's per-bond `operator()` is called for each bond.
+ */
+template <class Kernel> struct ChunkedBondsKernel {
+  Kernel kernel;
+  std::size_t n_bonds;
+
+  ESPRESSO_ATTR_ALWAYS_INLINE inline void
+  operator()(std::size_t const chunk) const {
+    auto const begin = chunk * bond_kernel_chunk_size;
+    auto const end = Kokkos::min(begin + bond_kernel_chunk_size, n_bonds);
+    if constexpr (requires { kernel.run_range(begin, end); }) {
+      kernel.run_range(begin, end);
+    } else {
+      for (auto idx = begin; idx < end; ++idx) {
+        kernel(idx);
+      }
+    }
+  }
+};
+
 struct BondsKernelData {
   BondedInteractionsMap const &bonded_ias;
   BondBreakage::BondBreakage &bond_breakage;
@@ -50,32 +91,57 @@ struct BondsKernelData {
 
 struct PairBondsKernel {
   BondsKernelData data;
-  LocalBondState::PairBondlistType bond_list;
-  LocalBondState::PairBondIDType bond_ids;
+  LocalBondList<2>::ListType bond_list;
+  LocalBondList<2>::IdsType bond_ids;
   Coulomb::ShortRangeForceKernel::kernel_type const *const coulomb_kernel;
 
   PairBondsKernel(
-      BondsKernelData data_, LocalBondState::PairBondlistType bond_list_,
-      LocalBondState::PairBondIDType bond_ids_,
+      BondsKernelData data_, LocalBondList<2>::ListType bond_list_,
+      LocalBondList<2>::IdsType bond_ids_,
       Coulomb::ShortRangeForceKernel::kernel_type const *coulomb_kernel_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)), coulomb_kernel(coulomb_kernel_) {}
 
-  ESPRESSO_ATTR_ALWAYS_INLINE inline void operator()(std::size_t idx) const {
-    auto const &bonded_ias = data.bonded_ias;
-    auto const &box_geo = data.box_geo;
+  /** @brief Process bonds `[begin, end)` with one set of accessors. */
+  ESPRESSO_ATTR_ALWAYS_INLINE inline void run_range(std::size_t begin,
+                                                    std::size_t end) const {
     auto local_force = data.local_force.access();
-    auto const &aosoa = data.aosoa;
-    auto &bond_breakage = data.bond_breakage;
 #ifdef ESPRESSO_NPT
     auto local_virial = data.local_virial.access();
 #endif
+    for (auto idx = begin; idx < end; ++idx) {
+      compute(idx, local_force
+#ifdef ESPRESSO_NPT
+              ,
+              local_virial
+#endif
+      );
+    }
+  }
+
+  template <class ForceAccess
+#ifdef ESPRESSO_NPT
+            ,
+            class VirialAccess
+#endif
+            >
+  ESPRESSO_ATTR_ALWAYS_INLINE inline void compute(std::size_t idx,
+                                                  ForceAccess &local_force
+#ifdef ESPRESSO_NPT
+                                                  ,
+                                                  VirialAccess &local_virial
+#endif
+  ) const {
+    auto const &bonded_ias = data.bonded_ias;
+    auto const &box_geo = data.box_geo;
+    auto const &aosoa = data.aosoa;
+    auto &bond_breakage = data.bond_breakage;
     auto const has_breakage_specs = data.has_breakage_specs;
     auto const bond_id = bond_ids(idx);
 
     auto const i = bond_list(idx, 0);
     auto const j = bond_list(idx, 1);
-    auto const &iaparams = *bonded_ias.at(bond_id);
+    auto const &iaparams = bonded_ias.params(bond_id);
 
     auto const dx =
         box_geo.get_mi_vector(aosoa.get_vector_at(aosoa.position, i),
@@ -146,19 +212,28 @@ struct PairBondsKernel {
 
 struct AngleBondsKernel {
   BondsKernelData data;
-  LocalBondState::AngleBondlistType bond_list;
-  LocalBondState::AngleBondIDType bond_ids;
+  LocalBondList<3>::ListType bond_list;
+  LocalBondList<3>::IdsType bond_ids;
 
-  AngleBondsKernel(BondsKernelData data_,
-                   LocalBondState::AngleBondlistType bond_list_,
-                   LocalBondState::AngleBondIDType bond_ids_)
+  AngleBondsKernel(BondsKernelData data_, LocalBondList<3>::ListType bond_list_,
+                   LocalBondList<3>::IdsType bond_ids_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)) {}
 
-  ESPRESSO_ATTR_ALWAYS_INLINE inline void operator()(std::size_t idx) const {
+  /** @brief Process bonds `[begin, end)` with one force accessor. */
+  ESPRESSO_ATTR_ALWAYS_INLINE inline void run_range(std::size_t begin,
+                                                    std::size_t end) const {
+    auto local_force = data.local_force.access();
+    for (auto idx = begin; idx < end; ++idx) {
+      compute(idx, local_force);
+    }
+  }
+
+  template <class ForceAccess>
+  ESPRESSO_ATTR_ALWAYS_INLINE inline void
+  compute(std::size_t idx, ForceAccess &local_force) const {
     auto const &bonded_ias = data.bonded_ias;
     auto const &box_geo = data.box_geo;
-    auto local_force = data.local_force.access();
     auto const &aosoa = data.aosoa;
     auto &bond_breakage = data.bond_breakage;
     auto const has_breakage_specs = data.has_breakage_specs;
@@ -167,7 +242,7 @@ struct AngleBondsKernel {
     auto const i = bond_list(idx, 0);
     auto const j = bond_list(idx, 1);
     auto const k = bond_list(idx, 2);
-    auto const &iaparams = *bonded_ias.at(bond_id);
+    auto const &iaparams = bonded_ias.params(bond_id);
 
     auto const pos1 = aosoa.get_vector_at(aosoa.position, i);
     auto const pos2 = aosoa.get_vector_at(aosoa.position, j);
@@ -209,19 +284,29 @@ struct AngleBondsKernel {
 
 struct DihedralBondsKernel {
   BondsKernelData data;
-  LocalBondState::DihedralBondlistType bond_list;
-  LocalBondState::DihedralBondIDType bond_ids;
+  LocalBondList<4>::ListType bond_list;
+  LocalBondList<4>::IdsType bond_ids;
 
   DihedralBondsKernel(BondsKernelData data_,
-                      LocalBondState::DihedralBondlistType bond_list_,
-                      LocalBondState::DihedralBondIDType bond_ids_)
+                      LocalBondList<4>::ListType bond_list_,
+                      LocalBondList<4>::IdsType bond_ids_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)) {}
 
-  ESPRESSO_ATTR_ALWAYS_INLINE inline void operator()(std::size_t idx) const {
+  /** @brief Process bonds `[begin, end)` with one force accessor. */
+  ESPRESSO_ATTR_ALWAYS_INLINE inline void run_range(std::size_t begin,
+                                                    std::size_t end) const {
+    auto local_force = data.local_force.access();
+    for (auto idx = begin; idx < end; ++idx) {
+      compute(idx, local_force);
+    }
+  }
+
+  template <class ForceAccess>
+  ESPRESSO_ATTR_ALWAYS_INLINE inline void
+  compute(std::size_t idx, ForceAccess &local_force) const {
     auto const &bonded_ias = data.bonded_ias;
     auto const &box_geo = data.box_geo;
-    auto local_force = data.local_force.access();
     auto const &aosoa = data.aosoa;
     auto const bond_id = bond_ids(idx);
 
@@ -229,7 +314,7 @@ struct DihedralBondsKernel {
     auto const j = bond_list(idx, 1);
     auto const k = bond_list(idx, 2);
     auto const m = bond_list(idx, 3);
-    auto const &iaparams = *bonded_ias.at(bond_id);
+    auto const &iaparams = bonded_ias.params(bond_id);
 
     auto const pos1 = aosoa.get_vector_at(aosoa.position, i);
     auto const pos2 = aosoa.get_vector_at(aosoa.position, j);

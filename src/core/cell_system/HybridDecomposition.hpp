@@ -92,7 +92,8 @@ public:
 
   auto get_n_square_types() const { return m_n_square_types; }
 
-  void resort(bool global, std::vector<ParticleChange> &diff) override;
+  void resort(bool global, std::vector<ParticleChange> &diff,
+              ParticleMigration &migration) override;
 
   auto get_cutoff_regular() const { return m_cutoff_regular; }
 

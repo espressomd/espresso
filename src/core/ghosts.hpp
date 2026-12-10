@@ -47,7 +47,6 @@ enum : unsigned {
 #endif
   /// resize the receiver particle arrays to the size of the senders
   GHOSTTRANS_PARTNUM = 64u,
-  GHOSTTRANS_BONDS = 128u,
 #ifdef ESPRESSO_ROTATION
   /// transfer orientation quaternion (pushed with position;
   /// runtime-conditional)
@@ -69,7 +68,7 @@ enum : unsigned {
 /// Union of all transfer data classes of this build (add new flags here)
 inline constexpr unsigned GHOSTTRANS_ALL =
     GHOSTTRANS_PROPRTS | GHOSTTRANS_POSITION | GHOSTTRANS_MOMENTUM |
-    GHOSTTRANS_FORCE | GHOSTTRANS_PARTNUM | GHOSTTRANS_BONDS
+    GHOSTTRANS_FORCE | GHOSTTRANS_PARTNUM
 #ifdef ESPRESSO_BOND_CONSTRAINT
     | GHOSTTRANS_RATTLE | GHOSTTRANS_POS_LAST
 #endif
