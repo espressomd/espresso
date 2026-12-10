@@ -283,36 +283,45 @@ set(ESPRESSO_XCOMPILER "")
 set(ESPRESSO_PTXAS "")
 if(ESPRESSO_BUILD_WITH_CUDA)
   include(CheckLanguage)
+  # cmake-format: off
+  # sm_75: RTX-2000 series (Turing)
+  # sm_86: RTX-3000 series (Ampere)
+  # sm_89: RTX-4000 series (Ada)
+  # sm_90: H100 series (Hopper)
+  # sm_120: RTX-5000 series (Blackwell)
+  # cmake-format: on
+  set(ESPRESSO_MINIMAL_CUDA_ARCH 75)
+  # set multiple default architectures if none is provided by the user
+  if("${CMAKE_CUDA_ARCHITECTURES}$ENV{CUDAARCHS}" STREQUAL ""
+     AND NOT Kokkos_ENABLE_CUDA)
+    set(ESPRESSO_EXTRA_DEFAULT_CUDA_ARCHS "75;86;89;90;120" CACHE INTERNAL "")
+  endif()
+  # enabling CUDA will set CMAKE_CUDA_ARCHITECTURES based on the compiler
   enable_language(CUDA)
+  if(DEFINED ESPRESSO_EXTRA_DEFAULT_CUDA_ARCHS)
+    block(SCOPE_FOR VARIABLES PROPAGATE CMAKE_CUDA_ARCHITECTURES)
+    list(GET CMAKE_CUDA_ARCHITECTURES 0 DEFAULT_CUDA_ARCH)
+    if(DEFAULT_CUDA_ARCH LESS ESPRESSO_MINIMAL_CUDA_ARCH)
+      set(DEFAULT_CUDA_ARCH ${ESPRESSO_MINIMAL_CUDA_ARCH})
+      set(CMAKE_CUDA_ARCHITECTURES ${ESPRESSO_MINIMAL_CUDA_ARCH})
+    endif()
+    foreach(EXTRA_DEFAULT_CUDA_ARCH IN LISTS ESPRESSO_EXTRA_DEFAULT_CUDA_ARCHS)
+      if(EXTRA_DEFAULT_CUDA_ARCH GREATER DEFAULT_CUDA_ARCH)
+        list(APPEND CMAKE_CUDA_ARCHITECTURES ${EXTRA_DEFAULT_CUDA_ARCH})
+        list(LENGTH CMAKE_CUDA_ARCHITECTURES LENGTH)
+        if(LENGTH GREATER_EQUAL 3)
+          break()
+        endif()
+      endif()
+    endforeach()
+    endblock()
+  endif()
   check_language(CUDA)
   if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVHPC")
     find_package(CUDAToolkit REQUIRED)
   else()
     find_package(CUDAToolkit ${ESPRESSO_MINIMAL_CUDA_VERSION} REQUIRED)
   endif()
-  if(NOT DEFINED ESPRESSO_CMAKE_CUDA_ARCHITECTURES)
-    if("$ENV{CUDAARCHS}" STREQUAL "")
-      # cmake-format: off
-      # sm_60: P100 series (Pascal)
-      # sm_61: GTX-1000 series (Pascal)
-      # sm_70: V100 series (Volta)
-      # sm_75: RTX-2000 series (Turing)
-      # sm_86: RTX-3000 series (Ampere)
-      # sm_89: RTX-4000 series (Ada)
-      # sm_90: H100 series (Hopper)
-      # sm_120: RTX-5000 series (Blackwell)
-      # cmake-format: on
-      set(ESPRESSO_CUDA_ARCHITECTURES "75;86;89")
-      if(Kokkos_ENABLE_CUDA)
-        set(ESPRESSO_CUDA_ARCHITECTURES "86")
-      endif()
-    else()
-      set(ESPRESSO_CUDA_ARCHITECTURES "$ENV{CUDAARCHS}")
-    endif()
-    set(ESPRESSO_CMAKE_CUDA_ARCHITECTURES "${ESPRESSO_CUDA_ARCHITECTURES}"
-        CACHE INTERNAL "")
-  endif()
-  set(CMAKE_CUDA_ARCHITECTURES "${ESPRESSO_CMAKE_CUDA_ARCHITECTURES}")
   list(LENGTH CMAKE_CUDA_ARCHITECTURES ESPRESSO_CMAKE_CUDA_ARCHITECTURES_LEN)
   if(Kokkos_ENABLE_CUDA AND ESPRESSO_CMAKE_CUDA_ARCHITECTURES_LEN GREATER 1
      AND NOT CMAKE_CUDA_COMPILER_ID STREQUAL "Clang")
@@ -323,15 +332,19 @@ if(ESPRESSO_BUILD_WITH_CUDA)
   endif()
   cmake_path(GET CUDA_cuda_driver_LIBRARY PARENT_PATH ESPRESSO_LIBCUDA_RPATH)
   cmake_path(GET CUDA_cudart_LIBRARY PARENT_PATH ESPRESSO_LIBCUDART_RPATH)
+  cmake_path(GET ESPRESSO_LIBCUDA_RPATH FILENAME ESPRESSO_LIBCUDA_RPATH_LEAF)
+  if(ESPRESSO_LIBCUDA_RPATH_LEAF STREQUAL "stubs")
+    unset(ESPRESSO_LIBCUDA_RPATH) # a stubs library would shadow the real driver
+  endif()
   macro(espresso_add_cuda_rpaths)
     set(TARGET_NAME ${ARGV0})
     set_property(
       TARGET ${TARGET_NAME} APPEND
-      PROPERTY BUILD_RPATH "${ESPRESSO_LIBCUDA_RPATH}"
+      PROPERTY BUILD_RPATH ${ESPRESSO_LIBCUDA_RPATH}
                "${ESPRESSO_LIBCUDART_RPATH}")
     set_property(
       TARGET ${TARGET_NAME} APPEND
-      PROPERTY INSTALL_RPATH "${ESPRESSO_LIBCUDA_RPATH}"
+      PROPERTY INSTALL_RPATH ${ESPRESSO_LIBCUDA_RPATH}
                "${ESPRESSO_LIBCUDART_RPATH}")
   endmacro()
   if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
