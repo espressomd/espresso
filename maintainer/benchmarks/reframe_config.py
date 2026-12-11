@@ -136,7 +136,7 @@ site_configuration = {
                     "%(check_info)s: %(message)s",
                     "append": False,
                 }
-            ],
+            ] if "RFM_PREFIX" in os.environ else [],
             "handlers_perflog": [
                 {
                     "type": "filelog",

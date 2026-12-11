@@ -30,7 +30,8 @@ usage() {
     echo "                    <PREFIX>_latest/ links to the newest run and holds"
     echo "                    benchmark_history.html with the results of all runs"
     echo "  -n TESTS        : Optional ReFrame test-name filter; repeatable (selects the union)"
-    echo "  -l              : List available test cases (overrides -r/--dry-run)"
+    echo "  -l              : List available test cases (overrides -r/--dry-run);"
+    echo "                    writes no files, so -p is not required"
     echo "  --commit REF    : Benchmark a specific ESPResSo commit, tag or branch"
     echo "                    instead of the newest commit of the default branch."
     echo "  --prebuilt-init SCRIPT and --prebuilt-module NAME :"
@@ -129,19 +130,21 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Check required arguments
-if [ -z "$PREFIX" ]; then
+# Check required arguments (listing writes nothing, so it needs no prefix)
+if [ -z "$PREFIX" ] && [ "$LIST_MODE" = false ]; then
     usage
 fi
 
 # The prefix is a naming stem, not a directory: a trailing slash would put the
 # run directory *inside* it and desynchronise it from the pattern derived below.
-while [ "${PREFIX%/}" != "$PREFIX" ]; do
-    PREFIX="${PREFIX%/}"
-done
-if [ -z "$PREFIX" ]; then
-    echo "Error: -p must be a path, not '/'" >&2
-    exit 1
+if [ -n "$PREFIX" ]; then
+    while [ "${PREFIX%/}" != "$PREFIX" ]; do
+        PREFIX="${PREFIX%/}"
+    done
+    if [ -z "$PREFIX" ]; then
+        echo "Error: -p must be a path, not '/'" >&2
+        exit 1
+    fi
 fi
 
 # Only -r runs have a _latest directory, and nothing is run to filter
@@ -208,10 +211,8 @@ print(v.git_commit() or (v.friendly() + \"-\" + \"$2\"))"' \
     fi
 fi
 
-# Determine final ReFrame action
-if [ "$LIST_MODE" = true ]; then
-    RUN_OPTION="-l"
-elif [ "$DRY_RUN" = true ]; then
+# Determine final ReFrame action (-l is handled separately below)
+if [ "$DRY_RUN" = true ]; then
     RUN_OPTION="--dry-run"
 else
     RUN_OPTION="-r"
@@ -224,6 +225,30 @@ if [ "$REBUILD_LATEST" = false ] && ! command -v reframe >/dev/null 2>&1; then
     exit 1
 fi
 
+S_OPTS=(-S "use_debug_partition=${USE_DEBUG_PARTITION}")
+if [ -n "$COMMIT_REF" ]; then
+    S_OPTS+=(-S "espresso_ref=${COMMIT_REF}")
+fi
+if [ -n "$PREBUILT_MODULE" ]; then
+    export ESPRESSO_PREBUILT_INIT="$PREBUILT_INIT"
+    export ESPRESSO_PREBUILT_MODULE="$PREBUILT_MODULE"
+    export RFM_RESOLVE_MODULE_CONFLICTS=0
+    S_OPTS+=(-S "espresso_commit=${ESPRESSO_ID}")
+    S_OPTS+=(-S "espresso_ref=${PREBUILT_MODULE}")
+fi
+
+# Listing runs nothing, so it needs no run directory, results database or log
+# file (reframe_config.py drops its file log handler without RFM_PREFIX).
+if [ "$LIST_MODE" = true ]; then
+    unset RFM_PREFIX
+    reframe -C "${SCRIPT_DIR}/reframe_config.py" \
+            -c "${SCRIPT_DIR}/espresso_benchmarks.py" \
+            "${N_OPTS[@]}" \
+            "${S_OPTS[@]}" \
+            -l
+    exit $?
+fi
+
 # Construct unique benchmark directory name
 TODAY="$(date +%d_%m_%Y)"
 RUN_SUFFIX=""
@@ -232,9 +257,6 @@ if [ "$USE_DEBUG_PARTITION" = true ]; then
 fi
 if [ "$DRY_RUN" = true ]; then
     RUN_SUFFIX="${RUN_SUFFIX}_DRYRUN"
-fi
-if [ "$LIST_MODE" = true ]; then
-    RUN_SUFFIX="${RUN_SUFFIX}_LIST"
 fi
 if [ -n "$COMMIT_REF" ]; then
     RUN_SUFFIX="${RUN_SUFFIX}_COMMIT"
@@ -353,18 +375,6 @@ export RFM_ENABLE_RESULTS_STORAGE=1
 export RFM_SQLITE_DB_FILE="${RUN_DIR}/results.db"
 export RFM_PREFIX="$RUN_DIR"
 
-S_OPTS=(-S "use_debug_partition=${USE_DEBUG_PARTITION}")
-if [ -n "$COMMIT_REF" ]; then
-    S_OPTS+=(-S "espresso_ref=${COMMIT_REF}")
-fi
-if [ -n "$PREBUILT_MODULE" ]; then
-    export ESPRESSO_PREBUILT_INIT="$PREBUILT_INIT"
-    export ESPRESSO_PREBUILT_MODULE="$PREBUILT_MODULE"
-    export RFM_RESOLVE_MODULE_CONFLICTS=0
-    S_OPTS+=(-S "espresso_commit=${ESPRESSO_ID}")
-    S_OPTS+=(-S "espresso_ref=${PREBUILT_MODULE}")
-fi
-
 # Build with the newest cmake module; reframe_config.py reads CMAKE_VERSION.
 CMAKE_VERSION="$(python3 "${SCRIPT_DIR}/find_newest_cmake_version.py")"
 case $? in
@@ -377,8 +387,8 @@ case $? in
 esac
 
 # Run ReFrame
-reframe -C reframe_config.py \
-        -c espresso_benchmarks.py \
+reframe -C "${SCRIPT_DIR}/reframe_config.py" \
+        -c "${SCRIPT_DIR}/espresso_benchmarks.py" \
         --prefix "$RUN_DIR" \
         "${N_OPTS[@]}" \
         "${S_OPTS[@]}" \
