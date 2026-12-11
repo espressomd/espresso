@@ -21,6 +21,9 @@ import os
 import shlex
 
 _cmake_version = os.environ.get("CMAKE_VERSION", "4.3.2")
+_local_gcc = os.environ.get("LOCAL_GCC_VERSION", "15")
+_local_cuda = os.environ.get("LOCAL_CUDA_VERSION", "13.4")
+_local_nvcc = f"/usr/local/cuda-{_local_cuda}/bin/nvcc"
 _prebuilt_init = os.environ.get("ESPRESSO_PREBUILT_INIT", "")
 _prebuilt_module = os.environ.get("ESPRESSO_PREBUILT_MODULE", "")
 if bool(_prebuilt_init) != bool(_prebuilt_module):
@@ -97,8 +100,10 @@ site_configuration = {
     "environments": [
         {
             "name": "local-env",
-            "cc": "gcc",
-            "cxx": "g++",
+            "cc": f"gcc-{_local_gcc}",
+            "cxx": f"g++-{_local_gcc}",
+            "nvcc": _local_nvcc,
+            "env_vars": [["CUDAHOSTCXX", f"g++-{_local_gcc}"]],
         },
         {
             "name": "espresso-prebuilt",

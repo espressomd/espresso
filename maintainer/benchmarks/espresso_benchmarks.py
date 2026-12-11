@@ -111,8 +111,6 @@ class BuildEspresso(rfm.CompileOnlyRegressionTest):
         config_name = self.build_params["config"]  # type: ignore
         config_dir = Path(__file__).parent.parent / "configs"
 
-        CUDA_VER = "12.8"
-        GCC_VER = "13"
         CUDAARCHS = r"75;86"
 
         self.prebuild_cmds = [
@@ -156,16 +154,6 @@ class BuildEspresso(rfm.CompileOnlyRegressionTest):
             "-D ESPRESSO_BUILD_WITH_WALBERLA=ON",
             "-D ESPRESSO_BUILD_WITH_CCACHE=OFF",
         ]
-
-        # In local runs reframe does not detect default CUDA architecture
-        if self.is_local():
-            self.build_system.config_opts += [  # type: ignore
-                f"-D CMAKE_C_COMPILER=gcc-{GCC_VER}",
-                f"-D CMAKE_CUDA_COMPILER=/usr/local/cuda-{CUDA_VER}/bin/nvcc",
-                f"-D CUDAToolkit_ROOT=/usr/local/cuda-{CUDA_VER}",
-                f"-D CMAKE_CUDA_FLAGS='--compiler-bindir=/usr/bin/g++-{
-                    GCC_VER}'",
-            ]
 
         self.skip_unsupported_configs()
 
