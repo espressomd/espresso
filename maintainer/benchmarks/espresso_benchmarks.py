@@ -109,14 +109,20 @@ class BuildEspresso(rfm.CompileOnlyRegressionTest):
     @run_before("compile")
     def set_build_instructions(self):
         config_name = self.build_params["config"]  # type: ignore
+        # Configs of the local tree, the fallback for revisions without them
         config_dir = Path(__file__).parent.parent / "configs"
 
         CUDAARCHS = r"75;86"
 
+        # Copy selected config into myconfig.hpp. Per default, use config from
+        # checked-out espresso. Only if a config did not exist in the
+        # checked-out version, take it from the local build.
         self.prebuild_cmds = [
-            f'cp {config_dir / "empty.hpp"} .',
-            f'cp {config_dir / "default.hpp"} .',
-            f'cp {config_dir / "maxset.hpp"} .',
+            "cp src/config/myconfig-default.hpp default.hpp",
+            f'cp {config_dir / "empty.hpp"} {config_dir / "maxset.hpp"} .',
+            r'for cfg in empty maxset; do '
+            r'if [ -f "maintainer/configs/${cfg}.hpp" ]; then '
+            r'cp "maintainer/configs/${cfg}.hpp" .; fi; done',
             rf'sed -i "1 i\\#define ELECTROSTATICS\\n#define LENNARD_JONES\\n#define MASS\\n#define WCA\\n#define DIPOLES\\n" {
                 config_name}.hpp',
             rf'sed -ri "/#define\s+ADDITIONAL_CHECKS/d" {config_name}.hpp',
