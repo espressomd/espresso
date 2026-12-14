@@ -350,15 +350,21 @@ update_latest() {
     find "$LATEST_DIR" -maxdepth 1 -type l -delete
     RUN_NAME="$(basename "$RUN_DIR")"
     ln -s "../${RUN_NAME}" "${LATEST_DIR}/run"
-    if [ "$NO_PERFLOG" = false ]; then
+    # Without a perflog the figures lie in the run directory itself.
+    if [ "$PLOT_DIR" = "$RUN_DIR" ]; then
+        REL_PLOT_DIR="../${RUN_NAME}"
+    else
         REL_PLOT_DIR="../${RUN_NAME}/${PLOT_DIR#"${RUN_DIR}/"}"
-        ln -s "${REL_PLOT_DIR}/EspressoBenchmark.log" "${LATEST_DIR}/"
-        shopt -s nullglob
-        for fig in "$PLOT_DIR"/EspressoBenchmark*.json; do
-            ln -s "${REL_PLOT_DIR}/$(basename "$fig")" "${LATEST_DIR}/"
-        done
-        shopt -u nullglob
     fi
+    if [ "$NO_PERFLOG" = false ]; then
+        ln -s "${REL_PLOT_DIR}/EspressoBenchmark.log" "${LATEST_DIR}/"
+    fi
+    # A failed run still shows the history of the earlier runs.
+    shopt -s nullglob
+    for fig in "$PLOT_DIR"/EspressoBenchmark*.json; do
+        ln -s "${REL_PLOT_DIR}/$(basename "$fig")" "${LATEST_DIR}/"
+    done
+    shopt -u nullglob
 
     # Embed the timeline figures linked above
     python3 "${SCRIPT_DIR}/benchmark_history.py" \
@@ -374,7 +380,6 @@ update_latest() {
 }
 
 if [ "$REBUILD_LATEST" = true ]; then
-    # Link the newest run with a perflog; the names sort by date, then index.
     RUN_DIR=""
     newest_key=""
     shopt -s nullglob
@@ -382,8 +387,6 @@ if [ "$REBUILD_LATEST" = true ]; then
         dir="${dir%/}"
         [[ "${dir#"${PREFIX}_"}" =~ ^([0-9]{2})_([0-9]{2})_([0-9]{4})_([0-9]+)${RUN_SUFFIX}$ ]] \
             || continue
-        logs=("$dir"/perflogs/*/*/EspressoBenchmark.log)
-        [ "${#logs[@]}" -gt 0 ] || continue
         key="${BASH_REMATCH[3]}${BASH_REMATCH[2]}${BASH_REMATCH[1]}$(printf '%010d' "$((10#${BASH_REMATCH[4]}))")"
         if [[ -z "$newest_key" || "$key" > "$newest_key" ]]; then
             newest_key="$key"
@@ -393,7 +396,7 @@ if [ "$REBUILD_LATEST" = true ]; then
     shopt -u nullglob
     if [ -z "$RUN_DIR" ]; then
         echo "Error: no ${PREFIX}_dd_mm_yyyy_<n>${RUN_SUFFIX} directory" \
-             "with a perflog found" >&2
+             "found" >&2
         exit 1
     fi
     echo "Rebuilding ${PREFIX}_latest${RUN_SUFFIX} for ${RUN_DIR}"

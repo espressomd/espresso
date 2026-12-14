@@ -56,9 +56,9 @@ from typing import Iterable, TypedDict, cast
 from plotly.offline import get_plotlyjs, get_plotlyjs_version
 
 from plot_benchmarks import (
+    find_run_dirs,
     parse_figure_name,
     parse_timestamp,
-    resolve_perflogs,
     shorten_label,
     split_metric,
     to_float,
@@ -70,6 +70,11 @@ RUNS_MARKER = "<!-- RUNS -->"
 PLOTS_START = "<!-- PLOTS -->"
 PLOTS_END = "<!-- /PLOTS -->"
 RUN_ID_RE = re.compile(r'<details class="run" id="run-([^"]+)"')
+# Every perflog of a run (one per check class, e.g. EspressoBenchmark.log and
+# BuildEspresso.log), so that a run whose builds failed is listed as well.
+RUN_PERFLOG_GLOB = "perflogs/*/*/*.log"
+# Description of a BuildEspresso check, which logs no build_config.
+BUILD_DESCR_RE = re.compile(r"^Build Espresso \((.+)\)$")
 UPDATED_RE = re.compile(r"(<p class=\"updated\">Last updated: )[^<]*(</p>)")
 
 # (build_config, descr, metric label) of one table row.
@@ -147,10 +152,22 @@ results table of that run.</p>
 """
 
 
+def row_build(build_config: str, descr: str) -> str:
+    """The build of a perflog row; builds log it only in their description."""
+    if build_config not in ("", "null"):
+        return build_config
+    match = BUILD_DESCR_RE.match(descr)
+    return match[1] if match else "unknown"
+
+
 def read_run(log_paths: Iterable[Path]) -> RunSummary | None:
     """Collect the table rows and summary data of one run directory.
 
-    Returns ``None`` if no perflog of the run holds any timing data.
+    Every test of the run counts as passed or failed, builds included. Rows
+    with timing data become table rows; a failed test without any (e.g. a
+    build that did not compile) becomes one row without values, so that a run
+    whose builds all failed is still shown. Returns ``None`` if the perflogs
+    of the run hold no test result at all.
     """
     # (build, descr, label) -> {"mean", "ci", "unit", "result"}
     metrics: defaultdict[MetricKey, Metric] = defaultdict(Metric)
@@ -177,22 +194,26 @@ def read_run(log_paths: Iterable[Path]) -> RunSummary | None:
                             return ""
                         return (row[fields[col]] or "").strip()
 
-                    value = to_float(get("perf_value"))
                     descr = get("descr")
-                    if value is None or not descr:
-                        continue  # build/dry-run row
-                    build = get("build_config") or "unknown"
-                    label, kind = split_metric(get("perf_var"))
-                    entry = metrics[(build, descr, label)]
-                    if kind == "ci":
-                        entry["ci"] = value
-                    else:
-                        entry["mean"] = value
-                    if kind == "mean" or "unit" not in entry:
-                        entry["unit"] = get("perf_unit")
+                    if not descr:
+                        continue
+                    value = to_float(get("perf_value"))
+                    build = row_build(get("build_config"), descr)
                     result = get("result") or "unknown"
-                    entry["result"] = result
                     tests[(build, descr)].add(result)
+                    if value is not None:
+                        label, kind = split_metric(get("perf_var"))
+                        entry = metrics[(build, descr, label)]
+                        if kind == "ci":
+                            entry["ci"] = value
+                        else:
+                            entry["mean"] = value
+                        if kind == "mean" or "unit" not in entry:
+                            entry["unit"] = get("perf_unit")
+                        entry["result"] = result
+                    elif result != "pass":
+                        # A passed build has nothing to show; a failure does.
+                        metrics[(build, descr, "")]["result"] = result
                     if get("espresso_commit") not in ("", "null", "unknown"):
                         commits.add(get("espresso_commit"))
                     if get("hostname"):
@@ -205,7 +226,7 @@ def read_run(log_paths: Iterable[Path]) -> RunSummary | None:
         except (OSError, ValueError, csv.Error) as exc:
             print(f"Skipping {log_path}: {exc}", file=sys.stderr)
 
-    if not metrics:
+    if not tests:
         return None
     n_fail = sum(1 for results in tests.values() if results != {"pass"})
     return {
@@ -440,10 +461,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     output = Path(args.output)
 
-    log_paths, error = resolve_perflogs(args.prefix)
+    run_dirs, error = find_run_dirs(args.prefix)
     if error is not None:
         parser.error(error)
-    log_paths = cast(list[Path], log_paths)
+    # Directories without any perflog (listing runs, runs that crashed before
+    # their first test finished) have nothing to show.
+    by_run = {
+        run_dir: logs
+        for run_dir in cast(list[Path], run_dirs)
+        if (logs := sorted(run_dir.glob(RUN_PERFLOG_GLOB)))
+    }
+    if not by_run:
+        parser.error(f"None of the {len(run_dirs or [])} directories matching "
+                     f"{args.prefix!r} contains {RUN_PERFLOG_GLOB}.")
 
     try:
         page = load_page(output)
@@ -456,17 +486,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     known = set(html.unescape(m) for m in RUN_ID_RE.findall(page))
 
-    by_run: defaultdict[Path, list[Path]] = defaultdict(list)
-    for log in log_paths:
-        by_run[log.parents[3]].append(log)
-
     new_runs: list[tuple[str, RunSummary]] = []
     for run_dir, logs in by_run.items():
         if run_dir.name in known:
             continue
         run = read_run(logs)
         if run is None:
-            print(f"No timing data in {run_dir}; not added.", file=sys.stderr)
+            print(f"No test results in {run_dir}; not added.", file=sys.stderr)
             continue
         new_runs.append((run_dir.name, run))
 
