@@ -66,7 +66,7 @@ user guide, section [Installation](https://espressomd.github.io/doc/installation
 For most users, we recommend downloading the latest release version of ESPResSo.
 The [release page](https://github.com/espressomd/espresso/releases) shows all
 releases since 4.0. When choosing a release, we recommend the latest bugfix
-release in that line. For example, in the 5.0 line, choose 5.0.1.
+release in that line. For example, in the 5.0 line, choose 5.0.2.
 
 Quickstart:
 
