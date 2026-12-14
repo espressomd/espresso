@@ -10,6 +10,15 @@ The benchmark suite is meant to be executed from two different systems:
 
 Reframe will detect the current system and automatically choose the correct mode of execution. To run the benchmark suite, execute the script [suite.sh](suite.sh). The script will execute the reframe benchmark suite and write all artefacts into a folder with the name `<PREFIX>_dd_mm_yyyy_<n>`, with a specified prefix, dd\_mm\_yyyy the current date and \<n\> counting the number of runs on the same day.
 
+### Examples
+
+`$ ./suite.sh -p benchmark_test_dir/prefix -n lb.py (1)` </br>
+`$ ./suite.sh --p benchmark_test_dir/prefix -n --dry-run (2)` </br>
+`$ ./suite.sh -l (3)` </br>
+
+(1) Execute all test cases that call the `lb.py` test script. Results will be written into a folder at `benchmark_test_dir/prefix__dd_mm_yyyy_<n>`. </br>
+(2) Execute a dry run for all test cases that call the `lb.py` test script. The dry run produces artefacts at `benchmark_test_dir/prefix_dd_mm_yyyy_<n>_DRYRUN`.</br>
+(3) List all test cases.
 
 ## Structure
 
