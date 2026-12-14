@@ -20,25 +20,29 @@
 import os
 import shlex
 
-_cmake_version = os.environ.get("CMAKE_VERSION", "4.3.2")
 _local_gcc = os.environ.get("LOCAL_GCC_VERSION", "15")
 _local_cuda = os.environ.get("LOCAL_CUDA_VERSION", "13.4")
 _local_nvcc = f"/usr/local/cuda-{_local_cuda}/bin/nvcc"
-_prebuilt_init = os.environ.get("ESPRESSO_PREBUILT_INIT", "")
-_prebuilt_module = os.environ.get("ESPRESSO_PREBUILT_MODULE", "")
-if bool(_prebuilt_init) != bool(_prebuilt_module):
+
+_eessi_script = os.environ.get("ESPRESSO_EESSI_SCRIPT", "")
+_eessi_modules = os.environ.get("ESPRESSO_EESSI_MODULES", "").split()
+if _eessi_script and not _eessi_modules:
     raise RuntimeError(
-        "ESPRESSO_PREBUILT_INIT and ESPRESSO_PREBUILT_MODULE must be set together."
+        "ESPRESSO_EESSI_SCRIPT is set but ESPRESSO_EESSI_MODULES is empty."
     )
 
-_prebuilt_prepare_cmds = (
-    [
-        f"{{ source {shlex.quote(_prebuilt_init)}"
-        f" && module load {shlex.quote(_prebuilt_module)}; }} 2>&1 || exit 1"
+if _eessi_script:
+    _eessi_prepare_cmds = [
+        f"{{ source {shlex.quote(_eessi_script)}"
+        f" && module load {shlex.join(_eessi_modules)}; }} 2>&1 || exit 1"
     ]
-    if _prebuilt_module
-    else []
-)
+else:
+    _eessi_prepare_cmds = [
+        "echo 'EESSI environment not set; run the benchmarks via suite.sh'"
+        " >&2; exit 1"
+    ]
+
+_local_environs = ["eessi-env"] if _eessi_script else ["local-env"]
 
 site_configuration = {
     "systems": [
@@ -55,7 +59,7 @@ site_configuration = {
                     "launcher": "srun",
                     "time_limit": "0d0h20m0s",
                     "access": ["--partition=debug"],
-                    "environs": ["espresso-env", "espresso-prebuilt"],
+                    "environs": ["eessi-env"],
                     "features": ["debug"],
                     "resources": [
                         {
@@ -70,7 +74,7 @@ site_configuration = {
                     "scheduler": "squeue",
                     "launcher": "srun",
                     "time_limit": "0d2h0m0s",
-                    "environs": ["espresso-env", "espresso-prebuilt"],
+                    "environs": ["eessi-env"],
                     "features": ["compute"],
                     "resources": [
                         {
@@ -91,7 +95,7 @@ site_configuration = {
                     "descr": "Default partition",
                     "scheduler": "local",
                     "launcher": "local",
-                    "environs": ["local-env", "espresso-prebuilt"],
+                    "environs": _local_environs,
                     "max_jobs": 1,
                 }
             ],
@@ -106,23 +110,10 @@ site_configuration = {
             "env_vars": [["CUDAHOSTCXX", f"g++-{_local_gcc}"]],
         },
         {
-            "name": "espresso-prebuilt",
-            "prepare_cmds": _prebuilt_prepare_cmds,
-        },
-        {
-            "name": "espresso-env",
+            "name": "eessi-env",
             "cc": "gcc",
             "cxx": "g++",
-            "modules": [
-                "spack/default",
-                "gcc/12.5.0",
-                "cuda/12.3.0",
-                "openmpi/4.1.6",
-                "fftw/3.3.10",
-                "boost/1.84.0",
-                f"cmake/{_cmake_version}",
-                "python/3.12.9",
-            ],
+            "prepare_cmds": _eessi_prepare_cmds,
         },
     ],
     "logging": [

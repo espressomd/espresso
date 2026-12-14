@@ -38,7 +38,9 @@ from reframe.core.backends import getlauncher
 DEBUG_PARTITION_FEATURE = "debug"
 COMPUTE_PARTITION_FEATURE = "compute"
 
-PREBUILT_MODULE = os.environ.get("ESPRESSO_PREBUILT_MODULE", "")
+# Pre-built ESPResSo interpreter (e.g. pypresso). If specified, nothing is
+# built and the benchmarks run with this interpreter instead.
+ESPRESSO_BINARY = os.environ.get("ESPRESSO_BINARY", "")
 PREBUILT_CONFIGS = [{"config": "prebuilt", "mpi": True}]
 
 
@@ -60,7 +62,8 @@ class BuildEspresso(rfm.CompileOnlyRegressionTest):
     build_params = parameter(CONFIGS)
 
     valid_systems = ["+compute", "local"]
-    valid_prog_environs = ["espresso-env", "local-env"]
+    # Each partition offers exactly one of them (see reframe_config.py)
+    valid_prog_environs = ["eessi-env", "local-env"]
     use_debug_partition = variable(typ.Bool, value=False)
 
     sourcesdir = "https://github.com/espressomd/espresso.git"
@@ -199,8 +202,7 @@ class BuildEspresso(rfm.CompileOnlyRegressionTest):
         )
 
 
-# Register compile step when no prebuild path is given
-if not PREBUILT_MODULE:
+if not ESPRESSO_BINARY:
     BuildEspresso = rfm.simple_test(BuildEspresso)
 
 
@@ -208,14 +210,11 @@ if not PREBUILT_MODULE:
 class EspressoBenchmark(rfm.RunOnlyRegressionTest):
     """Executes benchmark tests with different parameters."""
 
-    build_params = parameter(PREBUILT_CONFIGS if PREBUILT_MODULE else CONFIGS)
+    build_params = parameter(PREBUILT_CONFIGS if ESPRESSO_BINARY else CONFIGS)
     test_case = parameter(generate_test_parameters())
 
     valid_systems = ["+compute", "local"]
-    valid_prog_environs = (
-        ["espresso-prebuilt"] if PREBUILT_MODULE
-        else ["espresso-env", "local-env"]
-    )
+    valid_prog_environs = ["eessi-env", "local-env"]
     use_debug_partition = variable(typ.Bool, value=False)
 
     prebuilt_launcher = variable(str, value="")
@@ -243,7 +242,7 @@ class EspressoBenchmark(rfm.RunOnlyRegressionTest):
         self.script_filename, self.script_args, self.num_mpi_ranks = self.test_case  # type: ignore
         self.use_gpu = "--gpu" in self.script_args
 
-        if PREBUILT_MODULE:
+        if ESPRESSO_BINARY:
             self.sourcesdir = "."
         else:
             self.variants = BuildEspresso.get_variant_nums(
@@ -330,9 +329,9 @@ class EspressoBenchmark(rfm.RunOnlyRegressionTest):
     def prepare_execution(self):
         self.benchmark_file_path = f"{self.stagedir}/benchmarks.csv"
 
-        if PREBUILT_MODULE:
+        if ESPRESSO_BINARY:
             script_path = self.script_filename
-            interpreter = "python3"
+            interpreter = shlex.quote(ESPRESSO_BINARY)
             self.env_vars = {"OMP_NUM_THREADS": "1", "OMP_PROC_BIND": "false"}
         else:
             build_target = self.getdep(

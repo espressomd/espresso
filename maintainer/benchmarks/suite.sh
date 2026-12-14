@@ -21,7 +21,7 @@
 # Usage function
 usage() {
     echo "Usage: $0 -p <prefix> [-n <test_names>] [--commit <ref>]" \
-         "[--prebuilt-init <script> --prebuilt-module <name>]" \
+         "[--eessi-module <script>] [--espresso-bin <binary>]" \
          "[-l] [--debug] [--dry-run] [--rebuild-latest]"
     echo "  -p PREFIX       : Installation prefix for ReFrame benchmarks. Each run"
     echo "                    writes to its own <PREFIX>_dd_mm_yyyy_<n> directory"
@@ -34,16 +34,20 @@ usage() {
     echo "                    writes no files, so -p is not required"
     echo "  --commit REF    : Benchmark a specific ESPResSo commit, tag or branch"
     echo "                    instead of the newest commit of the default branch."
-    echo "  --prebuilt-init SCRIPT and --prebuilt-module NAME :"
-    echo "                    Benchmark a pre-built ESPResSo instead of building one."
-    echo "                    Use -n to exclude cases the build cannot run."
+    echo "  --eessi-module SCRIPT :"
+    echo "                    Source this EESSI init script and load the newest"
+    echo "                    version of each build dependency of ESPResSo"
+    echo "                    (see find_newest_modules.py) in all jobs. Default"
+    echo "                    on the ant cluster: ${DEFAULT_EESSI_SCRIPT}"
+    echo "  --espresso-bin BIN: Benchmark this pre-built ESPResSo interpreter"
+    echo "                    (pypresso) instead of building one."
     echo "  --debug         : On the ant cluster, run on the debug partition"
     echo "                    instead of the production compute nodes"
     echo "  --dry-run       : Optional flag to perform a dry run"
     echo "  --rebuild-latest: Recreate <PREFIX>_latest/ from the existing run"
     echo "                    directories without running any benchmark. Pass the"
-    echo "                    -p, --debug, --commit and --prebuilt-* flags of the"
-    echo "                    runs; --commit and --prebuilt-* only select their"
+    echo "                    -p, --debug, --commit and --espresso-bin flags of the"
+    echo "                    runs; --commit and --espresso-bin only select their"
     echo "                    history, their values are not checked"
     exit 1
 }
@@ -55,9 +59,14 @@ USE_DEBUG_PARTITION=false
 REBUILD_LATEST=false
 # Optional git ref (commit/tag/branch) to benchmark, empty = default branch.
 COMMIT_REF=""
-# Optional pre-built ESPResSo: script to source and module to load.
-PREBUILT_INIT=""
-PREBUILT_MODULE=""
+# EESSI init script sourced on the ant cluster unless --eessi-module is given.
+DEFAULT_EESSI_SCRIPT="/cvmfs/software.eessi.io/versions/2025.06/init/bash"
+# EESSI init script for all jobs, empty = system compilers (local only).
+EESSI_SCRIPT=""
+# Optional pre-built ESPResSo interpreter, empty = build ESPResSo.
+ESPRESSO_BIN=""
+# Set below for reframe_config.py/reframe_benchmarks.py, never inherited.
+unset ESPRESSO_EESSI_SCRIPT ESPRESSO_EESSI_MODULES ESPRESSO_BINARY
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # ReFrame -n filters; repeatable, selects the union.
@@ -87,22 +96,22 @@ while [[ $# -gt 0 ]]; do
             fi
             shift 2
             ;;
-        --prebuilt-init)
+        --eessi-module)
             [ $# -ge 2 ] || {
-                echo "Error: --prebuilt-init requires a value" >&2; usage; }
-            PREBUILT_INIT="$2"
-            if [ -z "$PREBUILT_INIT" ]; then
-                echo "Error: --prebuilt-init value is empty" >&2
+                echo "Error: --eessi-module requires a value" >&2; usage; }
+            EESSI_SCRIPT="$2"
+            if [ -z "$EESSI_SCRIPT" ]; then
+                echo "Error: --eessi-module value is empty" >&2
                 exit 1
             fi
             shift 2
             ;;
-        --prebuilt-module)
+        --espresso-bin)
             [ $# -ge 2 ] || {
-                echo "Error: --prebuilt-module requires a value" >&2; usage; }
-            PREBUILT_MODULE="$2"
-            if [ -z "$PREBUILT_MODULE" ]; then
-                echo "Error: --prebuilt-module value is empty" >&2
+                echo "Error: --espresso-bin requires a value" >&2; usage; }
+            ESPRESSO_BIN="$2"
+            if [ -z "$ESPRESSO_BIN" ]; then
+                echo "Error: --espresso-bin value is empty" >&2
                 exit 1
             fi
             shift 2
@@ -155,13 +164,7 @@ if [ "$REBUILD_LATEST" = true ] &&
     exit 1
 fi
 
-# The two pre-built flags describe one installation and are useless apart.
-if { [ -n "$PREBUILT_INIT" ] && [ -z "$PREBUILT_MODULE" ]; } ||
-   { [ -z "$PREBUILT_INIT" ] && [ -n "$PREBUILT_MODULE" ]; }; then
-    echo "Error: --prebuilt-init and --prebuilt-module must be given together" >&2
-    exit 1
-fi
-if [ -n "$PREBUILT_MODULE" ] && [ -n "$COMMIT_REF" ]; then
+if [ -n "$ESPRESSO_BIN" ] && [ -n "$COMMIT_REF" ]; then
     echo "Error: --commit selects a source revision to build, which is" \
          "meaningless with a pre-built ESPResSo; use one or the other." >&2
     exit 1
@@ -186,28 +189,70 @@ if [ -n "$COMMIT_REF" ] && [ "$REBUILD_LATEST" = false ]; then
     fi
 fi
 
-# Test the pre-built installation
-if [ -n "$PREBUILT_MODULE" ] && [ "$REBUILD_LATEST" = false ]; then
-    if ! bash -c 'source "$1" >/dev/null 2>&1 && module load "$2" >/dev/null 2>&1' \
-            _ "$PREBUILT_INIT" "$PREBUILT_MODULE"; then
-        echo "Error: could not activate the pre-built ESPResSo." \
-             "Check that '${PREBUILT_INIT}' is sourceable and that module" \
-             "'${PREBUILT_MODULE}' exists:" >&2
-        bash -c 'source "$1" && module load "$2"' \
-            _ "$PREBUILT_INIT" "$PREBUILT_MODULE" >&2
+# The ant cluster provides its toolchain only through EESSI. Match the
+# "hostnames" of the ant_cluster system in reframe_config.py.
+if [ -z "$EESSI_SCRIPT" ] && [[ "$(hostname)" =~ ^ant ]]; then
+    EESSI_SCRIPT="$DEFAULT_EESSI_SCRIPT"
+fi
+
+# Run "$@" in the environment of the benchmark jobs: with EESSI, source the
+# init script and load ESPRESSO_EESSI_MODULES (one name per line) first.
+in_job_env() {
+    if [ -z "$EESSI_SCRIPT" ]; then
+        "$@"
+        return
+    fi
+    bash -c 'source "$1" || exit 1
+        mapfile -t modules <<< "$2"
+        module load "${modules[@]}" || exit 1
+        shift 2
+        "$@"' _ "$EESSI_SCRIPT" "$ESPRESSO_EESSI_MODULES" "$@"
+}
+
+# Pick the EESSI modules now, so all jobs of a run load the same versions.
+if [ -n "$EESSI_SCRIPT" ] && [ "$REBUILD_LATEST" = false ]; then
+    if ! ESPRESSO_EESSI_MODULES="$(python3 "${SCRIPT_DIR}/find_newest_modules.py" \
+            "$EESSI_SCRIPT")"; then
+        echo "Error: cannot select the EESSI modules from '${EESSI_SCRIPT}'" \
+             "(see above)" >&2
+        exit 1
+    fi
+    echo "Using EESSI from ${EESSI_SCRIPT} with modules:" \
+         $ESPRESSO_EESSI_MODULES
+
+    # Newest versions of different modules may need conflicting toolchains.
+    if ! in_job_env true >/dev/null 2>&1; then
+        echo "Error: could not load the EESSI modules after sourcing" \
+             "'${EESSI_SCRIPT}':" >&2
+        in_job_env true >&2
+        exit 1
+    fi
+fi
+
+# Test the pre-built ESPResSo in the environment of the jobs
+if [ -n "$ESPRESSO_BIN" ] && [ "$REBUILD_LATEST" = false ]; then
+    if [[ "$ESPRESSO_BIN" == */* ]]; then
+        # The jobs run in their stage directory, so a relative path breaks.
+        if ! [ -f "$ESPRESSO_BIN" ] || ! [ -x "$ESPRESSO_BIN" ]; then
+            echo "Error: --espresso-bin '${ESPRESSO_BIN}' is not an" \
+                 "executable file" >&2
+            exit 1
+        fi
+        ESPRESSO_BIN="$(realpath "$ESPRESSO_BIN")"
+    elif ! in_job_env command -v "$ESPRESSO_BIN" >/dev/null 2>&1; then
+        echo "Error: --espresso-bin '${ESPRESSO_BIN}' is not found on PATH" \
+             "in the environment of the jobs" >&2
         exit 1
     fi
 
-    ESPRESSO_ID="$(bash -c 'source "$1" >/dev/null 2>&1 && module load "$2" >/dev/null 2>&1 &&
-        python3 -c "import espressomd.version as v
-print(v.git_commit() or (v.friendly() + \"-\" + \"$2\"))"' \
-        _ "$PREBUILT_INIT" "$PREBUILT_MODULE" 2>/dev/null | tail -n 1)"
+    ESPRESSO_ID="$(in_job_env "$ESPRESSO_BIN" -c "import espressomd.version as v
+print(v.git_commit() or (v.friendly() + '-prebuilt'))" 2>/dev/null | tail -n 1)"
 
     if [ -z "$ESPRESSO_ID" ]; then
-        # The module loads but this node cannot import espressomd
+        # The binary runs but this node cannot import espressomd
         echo "Warning: could not query the ESPResSo version from" \
-             "'${PREBUILT_MODULE}'; recording the module name instead." >&2
-        ESPRESSO_ID="prebuilt-${PREBUILT_MODULE}"
+             "'${ESPRESSO_BIN}'; recording the binary name instead." >&2
+        ESPRESSO_ID="prebuilt-$(basename "$ESPRESSO_BIN")"
     fi
 fi
 
@@ -229,12 +274,15 @@ S_OPTS=(-S "use_debug_partition=${USE_DEBUG_PARTITION}")
 if [ -n "$COMMIT_REF" ]; then
     S_OPTS+=(-S "espresso_ref=${COMMIT_REF}")
 fi
-if [ -n "$PREBUILT_MODULE" ]; then
-    export ESPRESSO_PREBUILT_INIT="$PREBUILT_INIT"
-    export ESPRESSO_PREBUILT_MODULE="$PREBUILT_MODULE"
+if [ -n "$EESSI_SCRIPT" ]; then
+    export ESPRESSO_EESSI_SCRIPT="$EESSI_SCRIPT"
+    export ESPRESSO_EESSI_MODULES
     export RFM_RESOLVE_MODULE_CONFLICTS=0
+fi
+if [ -n "$ESPRESSO_BIN" ]; then
+    export ESPRESSO_BINARY="$ESPRESSO_BIN"
     S_OPTS+=(-S "espresso_commit=${ESPRESSO_ID}")
-    S_OPTS+=(-S "espresso_ref=${PREBUILT_MODULE}")
+    S_OPTS+=(-S "espresso_ref=${ESPRESSO_BIN}")
 fi
 
 # Listing runs nothing, so it needs no run directory, results database or log
@@ -261,7 +309,7 @@ fi
 if [ -n "$COMMIT_REF" ]; then
     RUN_SUFFIX="${RUN_SUFFIX}_COMMIT"
 fi
-if [ -n "$PREBUILT_MODULE" ]; then
+if [ -n "$ESPRESSO_BIN" ]; then
     RUN_SUFFIX="${RUN_SUFFIX}_PREBUILT"
 fi
 
@@ -374,17 +422,6 @@ echo "Writing benchmark artefacts to ${RUN_DIR}"
 export RFM_ENABLE_RESULTS_STORAGE=1
 export RFM_SQLITE_DB_FILE="${RUN_DIR}/results.db"
 export RFM_PREFIX="$RUN_DIR"
-
-# Build with the newest cmake module; reframe_config.py reads CMAKE_VERSION.
-CMAKE_VERSION="$(python3 "${SCRIPT_DIR}/find_newest_cmake_version.py")"
-case $? in
-    0) export CMAKE_VERSION
-       echo "Using cmake/${CMAKE_VERSION}" ;;
-    2) unset CMAKE_VERSION
-       echo "No module system found; assuming local execution." ;;
-    *) echo "Error: cannot determine the cmake version (see above)" >&2
-       exit 1 ;;
-esac
 
 # Run ReFrame
 reframe -C "${SCRIPT_DIR}/reframe_config.py" \

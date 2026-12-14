@@ -106,7 +106,7 @@ for arg in "${SUITE_ARGS[@]}"; do
             ;;
         --debug) debug=true ;;
         --commit) commit=true ;;
-        --prebuilt-module) prebuilt=true ;;
+        --espresso-bin) prebuilt=true ;;
     esac
 done
 [ "$debug" = true ] && RUN_SUFFIX="${RUN_SUFFIX}_DEBUG"
