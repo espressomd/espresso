@@ -233,7 +233,7 @@ def to_float(value):
 def split_metric(perf_var):
     """Split a perf-variable name into a (label, kind) pair.
 
-    ``set_perf_variables`` in espresso_benchmarks.py names variables
+    ``set_perf_variables`` in reframe_benchmarks.py names variables
     ``<label>_mean`` / ``<label>_ci`` (or plain ``mean`` / ``ci`` when the
     benchmark uses a single, unnamed label). Returns ``(label, "mean")``,
     ``(label, "ci")`` or ``(perf_var, "mean")`` for anything unrecognised (so

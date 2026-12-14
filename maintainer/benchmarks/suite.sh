@@ -242,7 +242,7 @@ fi
 if [ "$LIST_MODE" = true ]; then
     unset RFM_PREFIX
     reframe -C "${SCRIPT_DIR}/reframe_config.py" \
-            -c "${SCRIPT_DIR}/espresso_benchmarks.py" \
+            -c "${SCRIPT_DIR}/reframe_benchmarks.py" \
             "${N_OPTS[@]}" \
             "${S_OPTS[@]}" \
             -l
@@ -388,7 +388,7 @@ esac
 
 # Run ReFrame
 reframe -C "${SCRIPT_DIR}/reframe_config.py" \
-        -c "${SCRIPT_DIR}/espresso_benchmarks.py" \
+        -c "${SCRIPT_DIR}/reframe_benchmarks.py" \
         --prefix "$RUN_DIR" \
         "${N_OPTS[@]}" \
         "${S_OPTS[@]}" \

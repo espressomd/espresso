@@ -17,7 +17,7 @@ Reframe will detect the current system and automatically choose the correct mode
 | ---- | ----------- |
 | [ferrofluid.py](ferrofluid.py) / [lb.py](lb.py) / [lj.py](lj.py) / [mc_acid_base_reservoir.py](mc_acid_base_reservoir.py) / [p3m.py](p3m.py) | Implemenentation of benchmark tests for various systems |
 | [benchmarks.py](benchmarks.py) | Helper functions used in the benchmark files |
-| [espresso_benchmarks.py](espresso_benchmarks.py) | Reframe testsuite, defining how different test configurations are wired together |
+| [reframe_benchmarks.py](reframe_benchmarks.py) | Reframe testsuite, defining how different test configurations are wired together |
 | [suite.sh](suite.sh) | Script to execute the reframe benchmark suite, exposing different options |
 | [reframe_config.py](reframe_config.py) | Configuration of reframe to our system architecture |
 | [benchmark_utils.py](benchmark_utils.py) | Definition of all benchmark test parameterisations |
