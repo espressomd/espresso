@@ -845,7 +845,7 @@ private:
       }
       auto &p = *m_unique_particles[bonds.list(i, 0)];
       auto const bond_broken =
-          handler(p, bonds.ids(i), std::span<Particle *>(partners));
+          handler(p, bonds.bond_ids(i), std::span<Particle *>(partners));
       if (bond_broken) {
         std::array<int, n_partners> partner_ids;
         std::ranges::transform(partners, partner_ids.begin(),

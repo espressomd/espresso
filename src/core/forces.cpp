@@ -495,12 +495,13 @@ void System::System::calculate_forces() {
   auto &bs = cell_structure->bond_state();
   auto bonds_kernel_data =
       create_kokkos_bonds_kernel_data(*this, virial != nullptr);
-  auto pair_bonds_kernel = PairBondsKernel{
-      bonds_kernel_data, bs.pairs.list, bs.pairs.ids, get_ptr(coulomb_kernel)};
+  auto pair_bonds_kernel =
+      PairBondsKernel{bonds_kernel_data, bs.pairs.list, bs.pairs.bond_ids,
+                      get_ptr(coulomb_kernel)};
   auto angle_bonds_kernel =
-      AngleBondsKernel{bonds_kernel_data, bs.angles.list, bs.angles.ids};
+      AngleBondsKernel{bonds_kernel_data, bs.angles.list, bs.angles.bond_ids};
   auto dihedral_bonds_kernel = DihedralBondsKernel{
-      bonds_kernel_data, bs.dihedrals.list, bs.dihedrals.ids};
+      bonds_kernel_data, bs.dihedrals.list, bs.dihedrals.bond_ids};
 
   auto first_neighbor_kernel =
       create_cabana_neighbor_kernel(*this, virial, elc_kernel, coulomb_kernel,

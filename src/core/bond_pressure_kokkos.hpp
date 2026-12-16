@@ -49,12 +49,12 @@ struct BondsPressureKernelData {
 struct PairBondsPressureKernel {
   BondsPressureKernelData data;
   LocalBondList<2>::ListType bond_list;
-  LocalBondList<2>::IdsType bond_ids;
+  LocalBondList<2>::BondIdsType bond_ids;
   Coulomb::ShortRangeForceKernel::kernel_type const *const coulomb_f_kernel;
 
   PairBondsPressureKernel(
       BondsPressureKernelData data_, LocalBondList<2>::ListType bond_list_,
-      LocalBondList<2>::IdsType bond_ids_,
+      LocalBondList<2>::BondIdsType bond_ids_,
       Coulomb::ShortRangeForceKernel::kernel_type const *coulomb_f_kernel_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)), coulomb_f_kernel(coulomb_f_kernel_) {}
@@ -104,11 +104,11 @@ struct PairBondsPressureKernel {
 struct AngleBondsPressureKernel {
   BondsPressureKernelData data;
   LocalBondList<3>::ListType bond_list;
-  LocalBondList<3>::IdsType bond_ids;
+  LocalBondList<3>::BondIdsType bond_ids;
 
   AngleBondsPressureKernel(BondsPressureKernelData data_,
                            LocalBondList<3>::ListType bond_list_,
-                           LocalBondList<3>::IdsType bond_ids_)
+                           LocalBondList<3>::BondIdsType bond_ids_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)) {}
 
@@ -153,11 +153,11 @@ struct AngleBondsPressureKernel {
 struct DihedralBondsPressureKernel {
   BondsPressureKernelData data;
   LocalBondList<4>::ListType bond_list;
-  LocalBondList<4>::IdsType bond_ids;
+  LocalBondList<4>::BondIdsType bond_ids;
 
   DihedralBondsPressureKernel(BondsPressureKernelData data_,
                               LocalBondList<4>::ListType bond_list_,
-                              LocalBondList<4>::IdsType bond_ids_)
+                              LocalBondList<4>::BondIdsType bond_ids_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)) {}
 

@@ -48,8 +48,9 @@
 #include <vector>
 
 namespace {
-/** @brief The particle with id @p pid, if it resides on this rank. */
-Particle *local_particle(System::System const &system, int pid) {
+/** @brief The particle with id @p pid, if it resides on this rank, i.e. is
+ *  stored here and is not a ghost. */
+Particle *non_ghost_particle(System::System const &system, int pid) {
   if (pid < 0) {
     return nullptr;
   }
@@ -62,7 +63,7 @@ std::vector<int> local_participants(System::System const &system,
   std::vector<int> pids;
   for (auto it = particle_ids.begin(); it != particle_ids.end(); ++it) {
     if (std::find(particle_ids.begin(), it, *it) == it and
-        local_particle(system, *it) != nullptr) {
+        non_ghost_particle(system, *it) != nullptr) {
       pids.push_back(*it);
     }
   }
@@ -84,7 +85,7 @@ std::string format_ids(std::span<const int> ids) {
 bool owns_bond(System::System const &system, int bond_id,
                std::span<const int> particle_ids) {
   auto const local =
-      local_particle(system, particle_ids[0]) != nullptr and
+      non_ghost_particle(system, particle_ids[0]) != nullptr and
       system.cell_structure->bond_table().contains(bond_id, particle_ids);
   return boost::mpi::all_reduce(::comm_cart, local, std::logical_or<>());
 }
@@ -183,7 +184,7 @@ void check_particles_exist(System::System const &system,
   std::vector<int> found_local;
   found_local.reserve(particle_ids.size());
   for (auto const pid : particle_ids) {
-    found_local.push_back((local_particle(system, pid) != nullptr) ? 1 : 0);
+    found_local.push_back((non_ghost_particle(system, pid) != nullptr) ? 1 : 0);
   }
   auto found = found_local;
   if (not particle_ids.empty()) {
@@ -255,26 +256,27 @@ namespace {
  */
 void check_batch_can_be_added(System::System const &system,
                               std::span<BondView const> bonds) {
-  // one collective for the existence of all particles
-  std::vector<int> unique_ids;
+  // one collective for the existence of all particles, each checked once
+  std::vector<int> participant_ids;
   for (auto const &bond : bonds) {
-    std::ranges::copy(bond.particle_ids(), std::back_inserter(unique_ids));
+    std::ranges::copy(bond.particle_ids(), std::back_inserter(participant_ids));
   }
-  std::ranges::sort(unique_ids);
-  auto const duplicates = std::ranges::unique(unique_ids);
-  unique_ids.erase(duplicates.begin(), duplicates.end());
-  check_particles_exist(system, unique_ids);
+  std::ranges::sort(participant_ids);
+  auto const duplicates = std::ranges::unique(participant_ids);
+  participant_ids.erase(duplicates.begin(), duplicates.end());
+  check_particles_exist(system, participant_ids);
   check_no_bond_twice(bonds);
   // one collective for the bonds that already exist: their owners know
   auto const exists_here = [&system](BondView const &bond) {
-    return local_particle(system, bond.owner_id()) != nullptr and
+    return non_ghost_particle(system, bond.owner_id()) != nullptr and
            system.cell_structure->bond_table().contains(bond.bond_id(),
                                                         bond.particle_ids());
   };
-  auto first_existing = static_cast<std::size_t>(
+  // index of the first bond that exists, or bonds.size() if none does
+  auto const first_existing_here = static_cast<std::size_t>(
       std::ranges::find_if(bonds, exists_here) - bonds.begin());
-  first_existing = boost::mpi::all_reduce(::comm_cart, first_existing,
-                                          boost::mpi::minimum<std::size_t>());
+  auto const first_existing = boost::mpi::all_reduce(
+      ::comm_cart, first_existing_here, boost::mpi::minimum<std::size_t>());
   if (first_existing != bonds.size()) {
     auto const &bond = bonds[first_existing];
     throw std::runtime_error(
@@ -355,21 +357,24 @@ std::vector<int> gather_owned_bonds(System::System const &system,
                                     std::span<const int> pids,
                                     boost::mpi::communicator const &comm) {
   auto const &bond_table = system.cell_structure->bond_table();
-  std::vector<int> encoded;
+  std::vector<int> local_encoded;
   for (auto const pid : pids) {
-    if (local_particle(system, pid) == nullptr) {
+    if (non_ghost_particle(system, pid) == nullptr) {
       continue;
     }
-    encoded.push_back(pid);
-    auto const n_bonds_pos = encoded.size();
-    encoded.push_back(0);
+    local_encoded.push_back(pid);
+    auto const n_bonds_pos = local_encoded.size();
+    local_encoded.push_back(0);
     for (auto const bond : bond_table.owned(pid)) {
-      BondEncoding::append(encoded, bond);
-      ++encoded[n_bonds_pos];
+      BondEncoding::append(local_encoded, bond);
+      ++local_encoded[n_bonds_pos];
     }
   }
-  Utils::Mpi::gather_buffer(encoded, comm);
-  return encoded;
+  // gather_buffer() works in place: the buffer holds the local part before
+  // the call, and the parts of all ranks on the head node after it
+  auto gathered = std::move(local_encoded);
+  Utils::Mpi::gather_buffer(gathered, comm);
+  return gathered;
 }
 
 std::unordered_map<int, std::vector<BondView>>
@@ -393,9 +398,9 @@ decode_owned_bonds(std::span<const int> gathered) {
   return bonds_of;
 }
 
-void sync_bond_values(std::vector<BondValue> &bonds,
-                      boost::mpi::communicator const &comm) {
-  Utils::Mpi::all_gather_buffer(bonds, comm);
+std::vector<BondValue> sync_bond_values(std::vector<BondValue> local_bonds,
+                                        boost::mpi::communicator const &comm) {
+  return Utils::Mpi::all_gathered(std::move(local_bonds), comm);
 }
 
 namespace {

@@ -103,5 +103,20 @@ void all_gather_buffer(std::vector<T, Allocator> &buffer,
     boost::mpi::broadcast(comm, buffer, 0);
   }
 }
+
+/**
+ * @brief Combine buffers with different size on each node into the same
+ * buffer on all nodes, see @ref all_gather_buffer().
+ *
+ * @param local The local buffer.
+ * @param comm The MPI communicator.
+ * @return The buffers of all nodes, in rank order, on all nodes.
+ */
+template <typename T, class Allocator>
+std::vector<T, Allocator> all_gathered(std::vector<T, Allocator> local,
+                                       boost::mpi::communicator const &comm) {
+  all_gather_buffer(local, comm);
+  return local;
+}
 } // namespace Mpi
 } // namespace Utils

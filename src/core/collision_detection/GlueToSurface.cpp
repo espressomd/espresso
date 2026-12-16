@@ -213,7 +213,7 @@ void GlueToSurface::handle_collisions(
   // The global queue is the same on all ranks, so they agree on whether to
   // take part in this collective call.
   if (not global_collision_queue.empty()) {
-    add_bonds_on_all_ranks(system, new_bonds);
+    add_bonds_on_all_ranks(system, std::move(new_bonds));
   }
 
 #ifdef ESPRESSO_ADDITIONAL_CHECKS

@@ -170,15 +170,21 @@ BOOST_AUTO_TEST_CASE(all_gather) {
   auto const n = world.size();
 
   // rank r contributes r copies of r, combined in rank order on all ranks
-  std::vector<int> buf(static_cast<std::size_t>(world.rank()), world.rank());
-  Utils::Mpi::all_gather_buffer(buf, world);
-
+  std::vector<int> const local(static_cast<std::size_t>(world.rank()),
+                               world.rank());
   std::vector<int> expected;
   for (int rank = 0; rank < n; ++rank) {
     expected.insert(expected.end(), static_cast<std::size_t>(rank), rank);
   }
+
+  auto buf = local;
+  Utils::Mpi::all_gather_buffer(buf, world);
   BOOST_CHECK_EQUAL_COLLECTIONS(buf.begin(), buf.end(), expected.begin(),
                                 expected.end());
+
+  auto const gathered = Utils::Mpi::all_gathered(local, world);
+  BOOST_CHECK_EQUAL_COLLECTIONS(gathered.begin(), gathered.end(),
+                                expected.begin(), expected.end());
 }
 
 int main(int argc, char **argv) {

@@ -49,12 +49,12 @@ struct BondsEnergyKernelData {
 struct PairBondsEnergyKernel {
   BondsEnergyKernelData data;
   LocalBondList<2>::ListType bond_list;
-  LocalBondList<2>::IdsType bond_ids;
+  LocalBondList<2>::BondIdsType bond_ids;
   Coulomb::ShortRangeEnergyKernel::kernel_type const *const coulomb_u_kernel;
 
   PairBondsEnergyKernel(
       BondsEnergyKernelData data_, LocalBondList<2>::ListType bond_list_,
-      LocalBondList<2>::IdsType bond_ids_,
+      LocalBondList<2>::BondIdsType bond_ids_,
       Coulomb::ShortRangeEnergyKernel::kernel_type const *coulomb_u_kernel_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)), coulomb_u_kernel(coulomb_u_kernel_) {}
@@ -100,11 +100,11 @@ struct PairBondsEnergyKernel {
 struct AngleBondsEnergyKernel {
   BondsEnergyKernelData data;
   LocalBondList<3>::ListType bond_list;
-  LocalBondList<3>::IdsType bond_ids;
+  LocalBondList<3>::BondIdsType bond_ids;
 
   AngleBondsEnergyKernel(BondsEnergyKernelData data_,
                          LocalBondList<3>::ListType bond_list_,
-                         LocalBondList<3>::IdsType bond_ids_)
+                         LocalBondList<3>::BondIdsType bond_ids_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)) {}
 
@@ -146,11 +146,11 @@ struct AngleBondsEnergyKernel {
 struct DihedralBondsEnergyKernel {
   BondsEnergyKernelData data;
   LocalBondList<4>::ListType bond_list;
-  LocalBondList<4>::IdsType bond_ids;
+  LocalBondList<4>::BondIdsType bond_ids;
 
   DihedralBondsEnergyKernel(BondsEnergyKernelData data_,
                             LocalBondList<4>::ListType bond_list_,
-                            LocalBondList<4>::IdsType bond_ids_)
+                            LocalBondList<4>::BondIdsType bond_ids_)
       : data(std::move(data_)), bond_list(std::move(bond_list_)),
         bond_ids(std::move(bond_ids_)) {}
 

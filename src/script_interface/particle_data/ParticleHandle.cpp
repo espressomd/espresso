@@ -218,9 +218,9 @@ void ParticleHandle::set_exclusions(Variant const &value) {
  * @brief Delete the bonds owned by this particle.
  *
  * Bonds this particle participates in but that are owned by other
- * particles are left untouched. The rank of the particle shares its owned
- * bonds with all ranks, so that @ref ::remove_bond() also removes them on
- * the ranks of the partners. Collective.
+ * particles are left untouched. Every rank removes its copies of these
+ * bonds, also where the particle resides on another rank, without
+ * communication (see @ref ::remove_owned_bonds()). Collective.
  */
 void ParticleHandle::delete_owned_bonds() const {
   ::remove_owned_bonds(*get_system(), std::array<int, 1>{{m_pid}});

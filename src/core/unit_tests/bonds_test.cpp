@@ -45,6 +45,7 @@
 #include <iterator>
 #include <ranges>
 #include <span>
+#include <utility>
 #include <vector>
 
 /**
@@ -90,8 +91,7 @@ std::vector<BondValue> gather_bonds_of_particles(System::System const &system,
       }
     }
   }
-  ::sync_bond_values(bonds, ::comm_cart);
-  return bonds;
+  return ::sync_bond_values(std::move(bonds), ::comm_cart);
 }
 
 auto const any_bond = [](BondView const &, int) { return true; };

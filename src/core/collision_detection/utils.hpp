@@ -73,9 +73,7 @@ inline void place_vs_and_relate_to_particle(
 #endif // ESPRESSO_VIRTUAL_SITES_RELATIVE
 
 inline auto gather_collision_queue(std::vector<CollisionPair> const &local) {
-  auto global = local;
-  Utils::Mpi::all_gather_buffer(global, ::comm_cart);
-  return global;
+  return Utils::Mpi::all_gathered(local, ::comm_cart);
 }
 
 /**
@@ -85,13 +83,13 @@ inline auto gather_collision_queue(std::vector<CollisionPair> const &local) {
  * @ref ::add_bond() stores every bond on the ranks of all its participants.
  * Collective: must be called on all ranks, also those without bonds.
  *
- * @param system     The system.
- * @param new_bonds  Bonds recorded on this rank; on return, the bonds of
- *                   all ranks.
+ * @param system           The system.
+ * @param local_new_bonds  Bonds recorded on this rank.
  */
 inline void add_bonds_on_all_ranks(System::System &system,
-                                   std::vector<BondValue> &new_bonds) {
-  ::sync_bond_values(new_bonds, ::comm_cart);
+                                   std::vector<BondValue> local_new_bonds) {
+  auto const new_bonds =
+      ::sync_bond_values(std::move(local_new_bonds), ::comm_cart);
   for (auto const &[bond_id, particle_ids] : new_bonds) {
     ::add_bond(system, bond_id, particle_ids);
   }

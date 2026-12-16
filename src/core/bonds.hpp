@@ -314,12 +314,12 @@ void check_bonded_interaction_unused(System::System const &system,
  * and broadcast to all ranks first.
  * A no-op when @p comm has a single rank.
  *
- * @param bonds  Bonds collected on this rank; on return, the bonds of all
- *               ranks, in rank order.
- * @param comm   Communicator of the ranks to combine.
+ * @param local_bonds  Bonds collected on this rank.
+ * @param comm         Communicator of the ranks to combine.
+ * @return the bonds of all ranks, in rank order.
  */
-void sync_bond_values(std::vector<BondValue> &bonds,
-                      boost::mpi::communicator const &comm);
+std::vector<BondValue> sync_bond_values(std::vector<BondValue> local_bonds,
+                                        boost::mpi::communicator const &comm);
 
 /**
  * @brief Fetch the bonds owned by particles from the ranks where they

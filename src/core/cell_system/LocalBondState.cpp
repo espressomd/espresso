@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -47,17 +48,18 @@ void LocalBondList<N>::reserve(std::size_t n_rows, bool keep) {
         ListType(Kokkos::view_alloc(execution_space{},
                                     Kokkos::WithoutInitializing, "bond_list"),
                  n_rows);
-    ids = IdsType(Kokkos::view_alloc(execution_space{},
-                                     Kokkos::WithoutInitializing, "bond_ids"),
-                  n_rows);
+    bond_ids =
+        BondIdsType(Kokkos::view_alloc(execution_space{},
+                                       Kokkos::WithoutInitializing, "bond_ids"),
+                    n_rows);
   } else if (list.extent(0) < n_rows) {
     if (keep) {
       auto const capacity = std::max(n_rows, 2u * list.extent(0));
       Kokkos::resize(alloc, list, capacity);
-      Kokkos::resize(alloc, ids, capacity);
+      Kokkos::resize(alloc, bond_ids, capacity);
     } else {
       Kokkos::realloc(alloc, list, n_rows);
-      Kokkos::realloc(alloc, ids, n_rows);
+      Kokkos::realloc(alloc, bond_ids, n_rows);
     }
   }
 }
@@ -73,14 +75,14 @@ template <std::size_t N> void LocalBondList<N>::clear() {
   reset();
   // Reset Kokkos Views to default (unallocated) state
   list = ListType();
-  ids = IdsType();
+  bond_ids = BondIdsType();
 }
 
 template <std::size_t N> void LocalBondList<N>::reset() {
   count = 0;
 #ifdef ESPRESSO_COLLISION_DETECTION
   m_new_list.clear();
-  m_new_ids.clear();
+  m_new_bond_ids.clear();
 #endif
 }
 
@@ -99,30 +101,30 @@ void LocalBondList<N>::add_new_bond(int bond_id,
     assert(index != -1);
     m_new_list.emplace_back(index);
   }
-  m_new_ids.emplace_back(bond_id);
+  m_new_bond_ids.emplace_back(bond_id);
 }
 
 template <std::size_t N> void LocalBondList<N>::discard_new_bonds() {
   m_new_list.clear();
-  m_new_ids.clear();
+  m_new_bond_ids.clear();
 }
 
 template <std::size_t N> void LocalBondList<N>::merge_new_bonds() {
-  if (m_new_ids.empty()) {
+  if (m_new_bond_ids.empty()) {
     return;
   }
-  auto const n_new = m_new_ids.size();
+  auto const n_new = m_new_bond_ids.size();
   auto const old_count = static_cast<std::size_t>(count);
   reserve(old_count + n_new, true);
   for (std::size_t i = 0u; i < n_new; ++i) {
     for (std::size_t col = 0u; col < N; ++col) {
       list(old_count + i, col) = m_new_list[i * N + col];
     }
-    ids(old_count + i) = m_new_ids[i];
+    bond_ids(old_count + i) = m_new_bond_ids[i];
   }
   count += static_cast<int>(n_new);
   m_new_list.clear();
-  m_new_ids.clear();
+  m_new_bond_ids.clear();
 }
 #endif // ESPRESSO_COLLISION_DETECTION
 
@@ -210,7 +212,7 @@ void sort_by_row_index(LocalBondList<N> &bonds,
   for (auto i = first + 1u; i < last; ++i) {
     for (auto j = i; j > first and row_indices[j - 1u] > row_indices[j]; --j) {
       std::swap(row_indices[j - 1u], row_indices[j]);
-      std::swap(at(bonds.ids, j - 1u), at(bonds.ids, j));
+      std::swap(at(bonds.bond_ids, j - 1u), at(bonds.bond_ids, j));
       for (std::size_t col = 0u; col < N; ++col) {
         std::swap(at(bonds.list, j - 1u, col), at(bonds.list, j, col));
       }
@@ -255,11 +257,13 @@ void LocalBondState::resize_lists(std::array<int, n_lists> const &n_entries) {
 }
 
 void LocalBondState::prepare_scratch(std::size_t n_rows, std::size_t n_part) {
-  for (auto *view : {&m_offsets, &m_write_pos}) {
+  for (auto const &[view, label] :
+       {std::pair{&m_offsets, "bond_offsets"},
+        std::pair{&m_write_pos, "bond_write_pos"}}) {
     if (view->extent(0) < n_part) {
       *view = PerParticleType(Kokkos::view_alloc(execution_space{},
                                                  Kokkos::WithoutInitializing,
-                                                 "bond_offsets"),
+                                                 std::string{label}),
                               n_part);
     }
   }
@@ -343,7 +347,7 @@ void LocalBondState::fill_entries(BondTable const &bond_table,
     for (std::size_t col = 0u; col < row.n; ++col) {
       at(bonds.list, index, col) = index_of[row.ids[col]];
     }
-    at(bonds.ids, index) = row.bond_id;
+    at(bonds.bond_ids, index) = row.bond_id;
   };
   Kokkos::parallel_for(
       "fill_local_bonds", Policy(std::size_t{0}, table_rows.size()),

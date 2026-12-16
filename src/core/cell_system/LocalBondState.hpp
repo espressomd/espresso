@@ -41,15 +41,16 @@
 template <std::size_t N> struct LocalBondList {
   using execution_space = Kokkos::DefaultHostExecutionSpace;
   using ListType = Kokkos::View<int *[N], Kokkos::LayoutRight, execution_space>;
-  using IdsType = Kokkos::View<int *, Kokkos::LayoutRight, execution_space>;
+  using BondIdsType = Kokkos::View<int *, Kokkos::LayoutRight, execution_space>;
   using IdToIndex = Kokkos::View<int *, execution_space>;
 
   /** @brief Number of bonds, i.e. of rows that are filled. */
   int count = 0;
   /** @brief Per bond, its particles. */
   ListType list;
-  /** @brief Per bond, the key of the bonded interaction. */
-  IdsType ids;
+  /** @brief Per bond, the key of the bonded interaction (not particle
+   *  ids, unlike @ref BondRow::ids). */
+  BondIdsType bond_ids;
 
   /**
    * @brief Make the list hold @p n_rows bonds, which the caller fills in.
@@ -73,7 +74,7 @@ template <std::size_t N> struct LocalBondList {
                     IdToIndex const &id_to_index);
 
   /** @brief Number of bonds registered but not merged yet. */
-  int n_new_bonds() const { return static_cast<int>(m_new_ids.size()); }
+  int n_new_bonds() const { return static_cast<int>(m_new_bond_ids.size()); }
 
   /** @brief Forget the bonds that were registered but not merged. */
   void discard_new_bonds();
@@ -94,7 +95,7 @@ private:
 
 #ifdef ESPRESSO_COLLISION_DETECTION
   /** @brief Particle indices and bond ids of the registered bonds. */
-  std::vector<int> m_new_list, m_new_ids;
+  std::vector<int> m_new_list, m_new_bond_ids;
 #endif // ESPRESSO_COLLISION_DETECTION
 };
 

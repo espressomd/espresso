@@ -178,8 +178,7 @@ public:
 };
 
 void BondBreakage::process_queue_impl(System::System &system) {
-  auto global_queue = m_queue;
-  Utils::Mpi::all_gather_buffer(global_queue, comm_cart);
+  auto const global_queue = Utils::Mpi::all_gathered(m_queue, comm_cart);
   auto &cell_structure = *system.cell_structure;
 
   if (global_queue.empty()) {
@@ -194,21 +193,22 @@ void BondBreakage::process_queue_impl(System::System &system) {
   // with all ranks. The queue is the same on all ranks, so all ranks agree
   // on whether actions have to be shared.
   std::vector<Action> actions;
-  std::vector<Action> local_actions;
-  auto has_local_actions = false;
+  std::vector<Action> actions_to_share;
+  auto must_share_actions = false;
   for (auto const &e : global_queue) {
     // Retrieve relevant breakage spec
     assert(breakage_specs.contains(e.bond_type));
     auto const &spec = *breakage_specs.at(e.bond_type);
     auto const is_global = spec.action_type == ActionType::DELETE_BOND;
-    has_local_actions |= not is_global;
-    auto &target = is_global ? actions : local_actions;
+    must_share_actions |= not is_global;
+    auto &target = is_global ? actions : actions_to_share;
     std::ranges::copy(actions_for_breakage(cell_structure, e, spec),
                       std::back_inserter(target));
   }
-  if (has_local_actions) {
-    Utils::Mpi::all_gather_buffer(local_actions, comm_cart);
-    std::ranges::copy(local_actions, std::back_inserter(actions));
+  if (must_share_actions) {
+    auto const shared_actions =
+        Utils::Mpi::all_gathered(std::move(actions_to_share), comm_cart);
+    std::ranges::copy(shared_actions, std::back_inserter(actions));
   }
 
   // execute every action once, on every rank and in the same order
