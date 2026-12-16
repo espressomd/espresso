@@ -105,12 +105,12 @@ void CellStructure::clear_local_properties() {
   m_aosoa.reset();
   m_verlet_list_cabana.reset();
   m_bond_state->clear();
-  m_rebuild_verlet_list_cabana = true;
+  m_local_properties_stale = true;
 }
 
 void CellStructure::invalidate_local_properties() {
   m_bond_state->reset();
-  m_rebuild_verlet_list_cabana = true;
+  m_local_properties_stale = true;
 }
 
 void CellStructure::reset_local_bond_lists() { m_bond_state->reset(); }
@@ -669,7 +669,7 @@ void CellStructure::resort_particles(bool global_flag) {
 
   auto const &lebc = get_system().box_geo->lees_edwards_bc();
   m_rebuild_verlet_list = true;
-  m_rebuild_verlet_list_cabana = true;
+  m_local_properties_stale = true;
   m_le_pos_offset_at_last_resort = lebc.pos_offset;
 
 #ifdef ESPRESSO_ADDITIONAL_CHECKS
@@ -725,7 +725,7 @@ void CellStructure::set_verlet_skin(double value) {
   assert(value >= 0.);
   m_verlet_skin = value;
   m_verlet_skin_set = true;
-  m_rebuild_verlet_list_cabana = true;
+  m_local_properties_stale = true;
   get_system().on_verlet_skin_change();
 }
 

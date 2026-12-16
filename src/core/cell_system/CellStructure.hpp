@@ -198,7 +198,11 @@ private:
   unsigned m_resort_particles = Cells::RESORT_NONE;
   bool m_verlet_skin_set = false;
   bool m_rebuild_verlet_list = true;
-  bool m_rebuild_verlet_list_cabana = true;
+  /** Whether the local properties of the Cabana path (particle index,
+   *  AoSoA, id-to-index map, flat bond lists and Verlet list) must be
+   *  rebuilt at the next force calculation. Whether the Verlet list was
+   *  filled is tracked by @c m_verlet_list_cabana_filled. */
+  bool m_local_properties_stale = true;
   /** Whether the last Cabana rebuild filled the Verlet list. */
   bool m_verlet_list_cabana_filled = false;
   std::vector<std::pair<Particle *, Particle *>> m_verlet_list;
@@ -1000,8 +1004,10 @@ public:
   void invalidate_local_properties();
   void reset_local_bond_lists();
 
-  [[nodiscard]] auto is_verlet_list_cabana_rebuild_needed() const {
-    return m_rebuild_verlet_list_cabana;
+  /** @brief Whether the local properties must be rebuilt, see
+   *  @c m_local_properties_stale. */
+  [[nodiscard]] auto are_local_properties_stale() const {
+    return m_local_properties_stale;
   }
 
   /**
@@ -1022,7 +1028,7 @@ public:
    */
   void require_verlet_list_cabana() {
     if (not m_verlet_list_cabana_filled) {
-      m_rebuild_verlet_list_cabana = true;
+      m_local_properties_stale = true;
     }
   }
 
@@ -1032,7 +1038,7 @@ public:
    * @return True if a rebuild is needed.
    */
   [[nodiscard]] auto prepare_verlet_list_cabana(double cutoff) {
-    auto const rebuild = is_verlet_list_cabana_rebuild_needed();
+    auto const rebuild = are_local_properties_stale();
     if (rebuild) {
       // If we have to rebuild, we need to count the particles
       set_index_map(); // parallelized index_map
@@ -1046,14 +1052,14 @@ public:
   }
 
   void rebuild_verlet_list_cabana(auto &&kernel, bool rebuild_verlet_list) {
-    assert(is_verlet_list_cabana_rebuild_needed());
+    assert(are_local_properties_stale());
     if (rebuild_verlet_list) {
       kernel(m_decomposition->local_cells(), m_decomposition->box(),
              *m_verlet_list_cabana);
     }
     // The kernel disables the Verlet list on overflow.
     m_verlet_list_cabana_filled = rebuild_verlet_list and use_verlet_list;
-    m_rebuild_verlet_list_cabana = false;
+    m_local_properties_stale = false;
   }
 
   void set_index_map();
@@ -1094,7 +1100,7 @@ private:
       });
 
       m_rebuild_verlet_list = false;
-      m_rebuild_verlet_list_cabana = true;
+      m_local_properties_stale = true;
     } else {
       auto const maybe_box = decomposition().minimum_image_distance();
       /* In this case the pair kernel is just run over the verlet list. */
@@ -1123,7 +1129,7 @@ public:
    * change of the bond topology.
    */
   [[nodiscard]] bool are_local_bond_lists_valid() const {
-    return m_bond_state and not m_rebuild_verlet_list_cabana;
+    return m_bond_state and not m_local_properties_stale;
   }
 
   /** Bonded loop.

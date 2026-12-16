@@ -309,8 +309,8 @@ int LocalBondState::classify_rows(BondTable const &bond_table,
   return n_unresolved;
 }
 
-/** @brief Turn the counts in @ref m_write_pos into offsets, stored in
- *  @ref m_offsets and as the start of @ref m_write_pos.
+/** @brief Turn the counts in @c m_write_pos into offsets, stored in
+ *  @c m_offsets and as the start of @c m_write_pos.
  *  @return number of entries of each list. */
 std::array<int, LocalBondState::n_lists>
 LocalBondState::compute_offsets(std::size_t n_part) {

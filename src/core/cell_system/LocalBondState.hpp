@@ -160,11 +160,11 @@ private:
   /** @name Scratch space of @ref build(), kept to reuse its memory. */
   /**@{*/
   /** @brief Per particle, the first entry of the bonds it owns in each
-   *  list. Set by @ref compute_offsets() and not changed afterwards. */
+   *  list. Set by @c compute_offsets() and not changed afterwards. */
   PerParticleType m_offsets;
   /** @brief Per particle and list: the number of bonds it owns, counted by
-   *  @ref classify_rows(); then the next entry to write, which starts at
-   *  the offset and is advanced by @ref fill_entries(); once all bonds are
+   *  @c classify_rows(); then the next entry to write, which starts at
+   *  the offset and is advanced by @c fill_entries(); once all bonds are
    *  stored, the end of the bonds of the particle. */
   PerParticleType m_write_pos;
   /** @brief Per row index of the bond table, the index of the owner. */

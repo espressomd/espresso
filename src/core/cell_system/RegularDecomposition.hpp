@@ -239,7 +239,7 @@ private:
   /** @brief Build a direct-neighbor @ref GhostComm::HaloPlan.
    *
    *  Every one of the up-to-26 stencil neighbors is addressed as an explicit
-   *  peer (no axis-by-axis relay). The result is cached in @ref m_halo_plan.
+   *  peer (no axis-by-axis relay). The result is cached in @c m_halo_plan.
    */
   GhostComm::HaloPlan make_halo_plan();
 
