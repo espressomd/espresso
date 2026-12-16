@@ -152,16 +152,20 @@ private:
   /** @brief Marks a row of the bond table not evaluated on this rank. */
   static constexpr std::uint8_t not_evaluated = 255u;
 
-  using CountsType =
+  /** @brief One value per particle and list. */
+  using PerParticleType =
       Kokkos::View<int *[n_lists], Kokkos::LayoutRight, execution_space>;
 
   /** @name Scratch space of @ref build(), kept to reuse its memory. */
   /**@{*/
-  /** @brief Per particle, the number and then the first entry of the bonds
-   *  it owns in each list. */
-  CountsType m_counts;
-  /** @brief Per particle, the next free entry in each list. */
-  CountsType m_cursors;
+  /** @brief Per particle, the first entry of the bonds it owns in each
+   *  list. Set by @ref compute_offsets() and not changed afterwards. */
+  PerParticleType m_offsets;
+  /** @brief Per particle and list: the number of bonds it owns, counted by
+   *  @ref classify_rows(); then the next entry to write, which starts at
+   *  the offset and is advanced by @ref fill_entries(); once all bonds are
+   *  stored, the end of the bonds of the particle. */
+  PerParticleType m_write_pos;
   /** @brief Per row index of the bond table, the index of the owner. */
   std::vector<int> m_row_owner;
   /** @brief Per row index of the bond table, the list of the bond, or

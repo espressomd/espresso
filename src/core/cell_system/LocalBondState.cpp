@@ -134,8 +134,8 @@ void LocalBondState::clear() {
   pairs.clear();
   angles.clear();
   dihedrals.clear();
-  m_counts = CountsType();
-  m_cursors = CountsType();
+  m_offsets = PerParticleType();
+  m_write_pos = PerParticleType();
   m_row_owner = {};
   m_row_kind = {};
   m_entry_row_idx = {};
@@ -255,17 +255,18 @@ void LocalBondState::resize_lists(std::array<int, n_lists> const &n_entries) {
 }
 
 void LocalBondState::prepare_scratch(std::size_t n_rows, std::size_t n_part) {
-  for (auto *view : {&m_counts, &m_cursors}) {
+  for (auto *view : {&m_offsets, &m_write_pos}) {
     if (view->extent(0) < n_part) {
-      *view = CountsType(Kokkos::view_alloc(execution_space{},
-                                            Kokkos::WithoutInitializing,
-                                            "bond_counts"),
-                         n_part);
+      *view = PerParticleType(Kokkos::view_alloc(execution_space{},
+                                                 Kokkos::WithoutInitializing,
+                                                 "bond_offsets"),
+                              n_part);
     }
   }
   auto const particle_range = std::make_pair(std::size_t{0}, n_part);
   Kokkos::deep_copy(execution_space{},
-                    Kokkos::subview(m_counts, particle_range, Kokkos::ALL), 0);
+                    Kokkos::subview(m_write_pos, particle_range, Kokkos::ALL),
+                    0);
   m_row_owner.resize(n_rows);
   m_row_kind.resize(n_rows);
 }
@@ -276,7 +277,8 @@ int LocalBondState::classify_rows(BondTable const &bond_table,
                                   std::size_t n_part) {
   auto const table_rows = bond_table.rows();
   auto const *const index_of = id_to_index.data();
-  auto const &counts = m_counts;
+  // m_write_pos holds the counts until compute_offsets()
+  auto const &counts = m_write_pos;
   auto &row_owner = m_row_owner;
   auto &row_kind = m_row_kind;
   int n_unresolved = 0;
@@ -303,28 +305,28 @@ int LocalBondState::classify_rows(BondTable const &bond_table,
   return n_unresolved;
 }
 
-/** @brief Turn the counts into offsets, and set the cursors to them.
+/** @brief Turn the counts in @ref m_write_pos into offsets, stored in
+ *  @ref m_offsets and as the start of @ref m_write_pos.
  *  @return number of entries of each list. */
 std::array<int, LocalBondState::n_lists>
 LocalBondState::compute_offsets(std::size_t n_part) {
-  auto const &counts = m_counts;
+  auto const &offsets = m_offsets;
+  auto const &write_pos = m_write_pos;
   std::array<int, n_lists> n_entries{};
   for (std::size_t k = 0u; k < n_lists; ++k) {
     Kokkos::parallel_scan(
         "offset_local_bonds", Policy(std::size_t{0}, n_part),
-        [&counts, k](std::size_t const i, int &offset, bool const is_final) {
-          auto const n_bonds = at(counts, i, k);
+        [&offsets, &write_pos, k](std::size_t const i, int &offset,
+                                  bool const is_final) {
+          auto const n_bonds = at(write_pos, i, k);
           if (is_final) {
-            at(counts, i, k) = offset;
+            at(offsets, i, k) = offset;
+            at(write_pos, i, k) = offset;
           }
           offset += n_bonds;
         },
         n_entries[k]);
   }
-  auto const particle_range = std::make_pair(std::size_t{0}, n_part);
-  Kokkos::deep_copy(execution_space{},
-                    Kokkos::subview(m_cursors, particle_range, Kokkos::ALL),
-                    Kokkos::subview(m_counts, particle_range, Kokkos::ALL));
   return n_entries;
 }
 
@@ -333,7 +335,7 @@ void LocalBondState::fill_entries(BondTable const &bond_table,
                                   IdToIndex const &id_to_index) {
   auto const table_rows = bond_table.rows();
   auto const *const index_of = id_to_index.data();
-  auto const &cursors = m_cursors;
+  auto const &write_pos = m_write_pos;
   auto const &row_owner = m_row_owner;
   auto const &row_kind = m_row_kind;
   auto &entry_row_idx = m_entry_row_idx;
@@ -353,7 +355,7 @@ void LocalBondState::fill_entries(BondTable const &bond_table,
         auto const owner = static_cast<std::size_t>(row_owner[row_idx]);
         auto const &row = table_rows[row_idx];
         auto const index = static_cast<std::size_t>(
-            Kokkos::atomic_fetch_add(&at(cursors, owner, kind), 1));
+            Kokkos::atomic_fetch_add(&at(write_pos, owner, kind), 1));
         entry_row_idx[kind][index] = static_cast<BondTable::RowIndex>(row_idx);
         switch (kind) {
         case 0u:
@@ -372,20 +374,22 @@ void LocalBondState::fill_entries(BondTable const &bond_table,
 }
 
 /** @brief Put the bonds of every owner in the order of their row index.
- *  The bonds of particle @c i are the entries <tt>[counts, cursors)</tt>. */
+ *  The bonds of particle @c i in list @c k are the entries from
+ *  <tt>m_offsets(i, k)</tt> to <tt>m_write_pos(i, k)</tt>, excluded. */
 void LocalBondState::sort_entries(std::size_t n_part) {
-  auto const &counts = m_counts;
-  auto const &cursors = m_cursors;
+  auto const &offsets = m_offsets;
+  auto const &write_pos = m_write_pos;
   auto &entry_row_idx = m_entry_row_idx;
-  Kokkos::parallel_for("sort_local_bonds", Policy(std::size_t{0}, n_part),
-                       [&](std::size_t const i) {
-                         sort_by_row_index(pairs, entry_row_idx[0],
-                                           at(counts, i, 0), at(cursors, i, 0));
-                         sort_by_row_index(angles, entry_row_idx[1],
-                                           at(counts, i, 1), at(cursors, i, 1));
-                         sort_by_row_index(dihedrals, entry_row_idx[2],
-                                           at(counts, i, 2), at(cursors, i, 2));
-                       });
+  Kokkos::parallel_for(
+      "sort_local_bonds", Policy(std::size_t{0}, n_part),
+      [&](std::size_t const i) {
+        sort_by_row_index(pairs, entry_row_idx[0], at(offsets, i, 0),
+                          at(write_pos, i, 0));
+        sort_by_row_index(angles, entry_row_idx[1], at(offsets, i, 1),
+                          at(write_pos, i, 1));
+        sort_by_row_index(dihedrals, entry_row_idx[2], at(offsets, i, 2),
+                          at(write_pos, i, 2));
+      });
 }
 
 void LocalBondState::report_unresolved(BondTable const &bond_table,
