@@ -1173,7 +1173,6 @@ if(ESPRESSO_BUILD_WITH_WALBERLA)
   target_link_libraries(
     espresso_walberla_deps
     INTERFACE walberla::walberla
-              $<$<BOOL:${WALBERLA_BUILD_WITH_FFTW}>:walberla::fft>
               $<$<BOOL:${WALBERLA_BUILD_WITH_CUDA}>:walberla::gpu>)
   if(ESPRESSO_BUILD_WITH_WALBERLA_AVX)
     function(espresso_avx_flags_callback COMPILER_AVX2_FLAG)
