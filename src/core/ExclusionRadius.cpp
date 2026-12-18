@@ -38,10 +38,7 @@
 static auto get_real_particle(boost::mpi::communicator const &comm, int p_id) {
   assert(p_id >= 0);
   auto &system = System::get_system();
-  auto ptr = system.cell_structure->get_local_particle(p_id);
-  if (ptr != nullptr and ptr->is_ghost()) {
-    ptr = nullptr;
-  }
+  auto ptr = system.cell_structure->get_non_ghost_particle(p_id);
   assert(boost::mpi::all_reduce(comm, static_cast<int>(ptr != nullptr),
                                 std::plus<>()) == 1);
   return ptr;
