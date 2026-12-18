@@ -22,12 +22,12 @@
 // 007e77e077ad9d22b5eed6f3d3118240993e553c
 
 #pragma once
-#include "communication/UniformPackInfo.h"
-#include "core/DataTypes.h"
-#include "core/cell/CellInterval.h"
-#include "domain_decomposition/IBlock.h"
-#include "field/GhostLayerField.h"
-#include "stencil/Directions.h"
+#include "walberla/communication/UniformPackInfo.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/cell/CellInterval.h"
+#include "walberla/domain_decomposition/IBlock.h"
+#include "walberla/field/GhostLayerField.h"
+#include "walberla/stencil/Directions.h"
 
 #include <memory>
 

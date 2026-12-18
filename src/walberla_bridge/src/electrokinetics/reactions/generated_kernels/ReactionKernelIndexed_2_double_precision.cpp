@@ -20,8 +20,8 @@
 // kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 3247aa7395049ca5bfb69d34d55e45db19fa439c
 
 #include "ReactionKernelIndexed_2_double_precision.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
 
 #define FUNC_PREFIX
 

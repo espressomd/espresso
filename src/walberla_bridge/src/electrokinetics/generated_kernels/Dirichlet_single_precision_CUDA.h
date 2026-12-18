@@ -22,17 +22,17 @@
 // 007e77e077ad9d22b5eed6f3d3118240993e553c
 
 #pragma once
-#include "core/DataTypes.h"
-#include "core/logging/Logging.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/logging/Logging.h"
 
-#include "blockforest/StructuredBlockForest.h"
-#include "core/debug/Debug.h"
-#include "domain_decomposition/BlockDataID.h"
-#include "domain_decomposition/IBlock.h"
-#include "field/FlagField.h"
-#include "gpu/FieldCopy.h"
-#include "gpu/GPUField.h"
-#include "gpu/GPUWrapper.h"
+#include "walberla/blockforest/StructuredBlockForest.h"
+#include "walberla/core/debug/Debug.h"
+#include "walberla/domain_decomposition/BlockDataID.h"
+#include "walberla/domain_decomposition/IBlock.h"
+#include "walberla/field/FlagField.h"
+#include "walberla/gpu/FieldCopy.h"
+#include "walberla/gpu/GPUField.h"
+#include "walberla/gpu/GPUWrapper.h"
 
 #include <functional>
 #include <memory>

@@ -22,8 +22,8 @@
 #include <cmath>
 
 #include "UpdateVelFromPDFDoublePrecisionAVX.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
 
 #include <immintrin.h>
 

@@ -20,9 +20,9 @@
 // kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 007e77e077ad9d22b5eed6f3d3118240993e553c
 
 #include "ReactionKernelIndexed_2_single_precision_CUDA.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
-#include "gpu/ErrorChecking.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
+#include "walberla/gpu/ErrorChecking.h"
 
 #define FUNC_PREFIX __global__
 

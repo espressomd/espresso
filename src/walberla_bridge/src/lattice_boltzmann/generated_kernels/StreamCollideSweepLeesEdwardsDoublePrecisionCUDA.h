@@ -22,16 +22,16 @@
 // 272d4a09ec35da50685afc9586645e1b9984b423
 
 #pragma once
-#include "core/DataTypes.h"
-#include "core/logging/Logging.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/logging/Logging.h"
 
-#include "gpu/GPUField.h"
-#include "gpu/GPUWrapper.h"
+#include "walberla/gpu/GPUField.h"
+#include "walberla/gpu/GPUWrapper.h"
 
-#include "domain_decomposition/BlockDataID.h"
-#include "domain_decomposition/IBlock.h"
-#include "domain_decomposition/StructuredBlockStorage.h"
-#include "field/SwapableCompare.h"
+#include "walberla/domain_decomposition/BlockDataID.h"
+#include "walberla/domain_decomposition/IBlock.h"
+#include "walberla/domain_decomposition/StructuredBlockStorage.h"
+#include "walberla/field/SwapableCompare.h"
 
 #include <functional>
 #include <unordered_map>

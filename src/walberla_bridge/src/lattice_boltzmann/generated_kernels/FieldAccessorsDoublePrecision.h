@@ -30,14 +30,14 @@
 
 #pragma once
 
-#include <core/DataTypes.h>
-#include <core/cell/Cell.h>
-#include <core/cell/CellInterval.h>
-#include <core/math/Matrix3.h>
-#include <core/math/Vector3.h>
+#include <walberla/core/DataTypes.h>
+#include <walberla/core/cell/Cell.h>
+#include <walberla/core/cell/CellInterval.h>
+#include <walberla/core/math/Matrix3.h>
+#include <walberla/core/math/Vector3.h>
 
-#include <field/GhostLayerField.h>
-#include <stencil/D3Q19.h>
+#include <walberla/field/GhostLayerField.h>
+#include <walberla/stencil/D3Q19.h>
 
 #include <array>
 #include <cassert>

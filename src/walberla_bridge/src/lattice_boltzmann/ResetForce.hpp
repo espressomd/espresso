@@ -28,9 +28,9 @@
 
 #include "../utils/types_conversion.hpp"
 
-#include <core/math/Vector3.h>
-#include <domain_decomposition/BlockDataID.h>
-#include <domain_decomposition/IBlock.h>
+#include <walberla/core/math/Vector3.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
+#include <walberla/domain_decomposition/IBlock.h>
 
 #include <utils/Vector.hpp>
 

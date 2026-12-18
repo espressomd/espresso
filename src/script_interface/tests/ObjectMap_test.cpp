@@ -36,6 +36,7 @@
 #include <cassert>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 
 using namespace ScriptInterface;
@@ -169,7 +170,8 @@ BOOST_AUTO_TEST_CASE(calling_methods) {
   // Erase an element
   params["key"] = second_key;
   map.call_method("erase", params);
-  BOOST_CHECK_THROW(map.elements().at(second_key), std::out_of_range);
+  BOOST_CHECK_THROW(std::ignore = map.elements().at(second_key),
+                    std::out_of_range);
   params.clear();
   BOOST_REQUIRE_EQUAL(std::get<int>(map.call_method("size", params)), 1);
 

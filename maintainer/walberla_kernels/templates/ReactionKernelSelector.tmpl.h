@@ -32,7 +32,7 @@
 {% endfor %}
 #endif
 
-#include <domain_decomposition/BlockDataID.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
 
 #include <cstddef>
 #include <memory>

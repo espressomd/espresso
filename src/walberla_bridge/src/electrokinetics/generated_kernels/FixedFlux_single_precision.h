@@ -22,15 +22,15 @@
 // 3247aa7395049ca5bfb69d34d55e45db19fa439c
 
 #pragma once
-#include "core/DataTypes.h"
-#include "core/logging/Logging.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/logging/Logging.h"
 
-#include "blockforest/StructuredBlockForest.h"
-#include "core/debug/Debug.h"
-#include "domain_decomposition/BlockDataID.h"
-#include "domain_decomposition/IBlock.h"
-#include "field/FlagField.h"
-#include "field/GhostLayerField.h"
+#include "walberla/blockforest/StructuredBlockForest.h"
+#include "walberla/core/debug/Debug.h"
+#include "walberla/domain_decomposition/BlockDataID.h"
+#include "walberla/domain_decomposition/IBlock.h"
+#include "walberla/field/FlagField.h"
+#include "walberla/field/GhostLayerField.h"
 
 #include <functional>
 #include <memory>

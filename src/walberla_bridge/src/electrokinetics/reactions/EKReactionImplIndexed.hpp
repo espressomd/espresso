@@ -27,13 +27,13 @@
 #include <walberla_bridge/electrokinetics/reactions/EKReactant.hpp>
 #include <walberla_bridge/electrokinetics/reactions/EKReactionBaseIndexed.hpp>
 
-#include <blockforest/StructuredBlockForest.h>
-#include <domain_decomposition/BlockDataID.h>
-#include <domain_decomposition/IBlock.h>
-#include <field/AddToStorage.h>
-#include <field/FlagField.h>
-#include <field/FlagUID.h>
 #include <waLBerlaDefinitions.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
+#include <walberla/domain_decomposition/IBlock.h>
+#include <walberla/field/AddToStorage.h>
+#include <walberla/field/FlagField.h>
+#include <walberla/field/FlagUID.h>
 
 #include <utils/Vector.hpp>
 

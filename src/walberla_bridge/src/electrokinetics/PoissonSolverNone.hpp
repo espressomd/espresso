@@ -23,33 +23,36 @@
 #include <walberla_bridge/BlockAndCell.hpp>
 #include <walberla_bridge/electrokinetics/PoissonSolver.hpp>
 
+#include <waLBerlaDefinitions.h>
+
 #include "greens_function.hpp"
 
 #include "generated_kernels/EK_FieldAccessors_double_precision.h"
 #include "generated_kernels/EK_FieldAccessors_single_precision.h"
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) and defined(WALBERLA_BUILD_WITH_CUDA)
 #include "generated_kernels/EK_FieldAccessors_double_precision_CUDA.cuh"
 #include "generated_kernels/EK_FieldAccessors_single_precision_CUDA.cuh"
 #endif
 
 #include <utils/Vector.hpp>
 
-#include <blockforest/communication/UniformBufferedScheme.h>
-#include <domain_decomposition/BlockDataID.h>
-#include <field/AddToStorage.h>
-#include <field/GhostLayerField.h>
-#include <field/vtk/VTKWriter.h>
-#include <stencil/D3Q27.h>
-#include <waLBerlaDefinitions.h>
-#if defined(__CUDACC__)
-#include <gpu/AddGPUFieldToStorage.h>
-#include <gpu/FieldAccessor.h>
-#include <gpu/FieldIndexing.h>
-#include <gpu/GPUField.h>
-#include <gpu/HostFieldAllocator.h>
-#include <gpu/Kernel.h>
-#include <gpu/communication/UniformGPUScheme.h>
-#endif
+#include <walberla/blockforest/communication/UniformBufferedScheme.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
+#include <walberla/field/AddToStorage.h>
+#include <walberla/field/GhostLayerField.h>
+#include <walberla/field/vtk/VTKWriter.h>
+#include <walberla/stencil/D3Q27.h>
+#if defined(WALBERLA_BUILD_WITH_GPU_SUPPORT)
+#if defined(__CUDACC__) or defined(__HIPCC__)
+#include <walberla/gpu/AddGPUFieldToStorage.h>
+#include <walberla/gpu/FieldAccessor.h>
+#include <walberla/gpu/FieldIndexing.h>
+#include <walberla/gpu/GPUField.h>
+#include <walberla/gpu/HostFieldAllocator.h>
+#include <walberla/gpu/Kernel.h>
+#include <walberla/gpu/communication/UniformGPUScheme.h>
+#endif // defined(__CUDACC__) or defined(__HIPCC__)
+#endif // WALBERLA_BUILD_WITH_GPU_SUPPORT
 
 #if defined(__clang__)
 #pragma clang diagnostic push

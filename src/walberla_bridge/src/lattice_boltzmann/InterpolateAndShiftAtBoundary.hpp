@@ -21,9 +21,9 @@
 
 #include <walberla_bridge/lattice_boltzmann/LeesEdwardsPack.hpp>
 
-#include <blockforest/StructuredBlockForest.h>
-#include <domain_decomposition/all.h>
-#include <stencil/D3Q19.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/domain_decomposition/all.h>
+#include <walberla/stencil/D3Q19.h>
 
 #include <cmath>
 #include <functional>

@@ -22,8 +22,8 @@
 #include <cmath>
 
 #include "StreamCollideSweepThermalizedDoublePrecisionCUDA.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
 
 #include "philox_rand.h"
 

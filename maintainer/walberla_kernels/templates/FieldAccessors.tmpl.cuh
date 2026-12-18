@@ -27,13 +27,13 @@
 
 #pragma once
 
-#include <core/DataTypes.h>
-#include <core/cell/Cell.h>
-#include <core/cell/CellInterval.h>
-#include <core/math/Matrix{{D}}.h>
-#include <core/math/Vector{{D}}.h>
+#include <walberla/core/DataTypes.h>
+#include <walberla/core/cell/Cell.h>
+#include <walberla/core/cell/CellInterval.h>
+#include <walberla/core/math/Matrix{{D}}.h>
+#include <walberla/core/math/Vector{{D}}.h>
 
-#include <gpu/GPUField.h>
+#include <walberla/gpu/GPUField.h>
 
 #include <thrust/device_vector.h>
 

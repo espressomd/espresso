@@ -30,13 +30,13 @@
 
 #pragma once
 
-#include <core/DataTypes.h>
-#include <core/cell/Cell.h>
-#include <core/cell/CellInterval.h>
-#include <core/math/Matrix3.h>
-#include <core/math/Vector3.h>
+#include <walberla/core/DataTypes.h>
+#include <walberla/core/cell/Cell.h>
+#include <walberla/core/cell/CellInterval.h>
+#include <walberla/core/math/Matrix3.h>
+#include <walberla/core/math/Vector3.h>
 
-#include <gpu/GPUField.h>
+#include <walberla/gpu/GPUField.h>
 
 #include <array>
 #include <tuple>

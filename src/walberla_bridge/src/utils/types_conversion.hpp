@@ -19,10 +19,10 @@
 
 #pragma once
 
-#include <core/DataTypes.h>
-#include <core/cell/Cell.h>
-#include <core/math/Matrix3.h>
-#include <core/math/Vector3.h>
+#include <walberla/core/DataTypes.h>
+#include <walberla/core/cell/Cell.h>
+#include <walberla/core/math/Matrix3.h>
+#include <walberla/core/math/Vector3.h>
 
 #include <utils/Vector.hpp>
 

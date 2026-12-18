@@ -19,7 +19,13 @@
 
 #pragma once
 
-#include <gpu/FieldAccessor.h>
+#include <waLBerlaDefinitions.h>
+
+#if defined(WALBERLA_BUILD_WITH_GPU_SUPPORT)
+#if defined(__CUDACC__) or defined(__HIPCC__)
+#include <walberla/gpu/FieldAccessor.h>
+#endif // defined(__CUDACC__) or defined(__HIPCC__)
+#endif // WALBERLA_BUILD_WITH_GPU_SUPPORT
 
 #if defined(__CUDACC__)
 #include <cufft.h>

@@ -23,10 +23,10 @@
 
 #include <walberla_bridge/Architecture.hpp>
 
-#include <blockforest/communication/UniformBufferedScheme.h>
-#include <gpu/GPUField.h>
-#include <gpu/communication/MemcpyPackInfo.h>
-#include <gpu/communication/UniformGPUScheme.h>
+#include <walberla/blockforest/communication/UniformBufferedScheme.h>
+#include <walberla/gpu/GPUField.h>
+#include <walberla/gpu/communication/MemcpyPackInfo.h>
+#include <walberla/gpu/communication/UniformGPUScheme.h>
 
 namespace walberla {
 template <typename FT, class PdfStencil>

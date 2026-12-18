@@ -22,14 +22,14 @@
 // 272d4a09ec35da50685afc9586645e1b9984b423
 
 #pragma once
-#include "core/DataTypes.h"
-#include "core/logging/Logging.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/logging/Logging.h"
 
-#include "domain_decomposition/BlockDataID.h"
-#include "domain_decomposition/IBlock.h"
-#include "domain_decomposition/StructuredBlockStorage.h"
-#include "field/GhostLayerField.h"
-#include "field/SwapableCompare.h"
+#include "walberla/domain_decomposition/BlockDataID.h"
+#include "walberla/domain_decomposition/IBlock.h"
+#include "walberla/domain_decomposition/StructuredBlockStorage.h"
+#include "walberla/field/GhostLayerField.h"
+#include "walberla/field/SwapableCompare.h"
 
 #include <functional>
 #include <unordered_map>

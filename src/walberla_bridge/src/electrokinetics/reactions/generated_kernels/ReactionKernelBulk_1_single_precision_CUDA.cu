@@ -22,8 +22,8 @@
 #include <cmath>
 
 #include "ReactionKernelBulk_1_single_precision_CUDA.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
 
 #define FUNC_PREFIX __global__
 

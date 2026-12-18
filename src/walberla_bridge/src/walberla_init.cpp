@@ -20,8 +20,8 @@
 #include <walberla_bridge/utils/ResourceManager.hpp>
 #include <walberla_bridge/walberla_init.hpp>
 
-#include <core/mpi/Environment.h>
-#include <core/mpi/MPIManager.h>
+#include <walberla/core/mpi/Environment.h>
+#include <walberla/core/mpi/MPIManager.h>
 
 #include <cassert>
 #include <memory>

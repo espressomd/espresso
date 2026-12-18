@@ -19,13 +19,13 @@
 
 #pragma once
 
-#include <core/debug/Debug.h>
-#include <core/mpi/RecvBuffer.h>
-#include <core/mpi/SendBuffer.h>
-#include <domain_decomposition/IBlock.h>
-#include <field/FlagUID.h>
-#include <field/communication/PackInfo.h>
-#include <stencil/Directions.h>
+#include <walberla/core/debug/Debug.h>
+#include <walberla/core/mpi/RecvBuffer.h>
+#include <walberla/core/mpi/SendBuffer.h>
+#include <walberla/domain_decomposition/IBlock.h>
+#include <walberla/field/FlagUID.h>
+#include <walberla/field/communication/PackInfo.h>
+#include <walberla/stencil/Directions.h>
 
 #include <memory>
 #include <tuple>
@@ -100,7 +100,7 @@ public:
 #ifndef NDEBUG
     uint_t xSize, ySize, zSize, bSize;
     buffer >> xSize >> ySize >> zSize >> bSize;
-    uint_t buf_size{0u};
+    [[maybe_unused]] uint_t buf_size{0u};
     for (auto it = begin(flag_field); it != flag_field->end(); ++it) {
       if (isFlagSet(it, boundary_flag)) {
         ++buf_size;

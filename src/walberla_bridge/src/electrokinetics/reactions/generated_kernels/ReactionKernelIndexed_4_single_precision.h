@@ -30,14 +30,14 @@
 
 #pragma once
 
-#include <core/DataTypes.h>
+#include <walberla/core/DataTypes.h>
 
-#include <blockforest/StructuredBlockForest.h>
-#include <core/debug/Debug.h>
-#include <domain_decomposition/BlockDataID.h>
-#include <domain_decomposition/IBlock.h>
-#include <field/FlagField.h>
-#include <field/GhostLayerField.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/core/debug/Debug.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
+#include <walberla/domain_decomposition/IBlock.h>
+#include <walberla/field/FlagField.h>
+#include <walberla/field/GhostLayerField.h>
 
 #include <array>
 #include <cassert>

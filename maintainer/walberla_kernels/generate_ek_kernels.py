@@ -77,8 +77,8 @@ def patch_reaction_indexed_kernel(content: str, target_suffix) -> str:
         push, pop = custom_additional_extensions.generate_device_preprocessor(
             "reactions", defines=("RESTRICT",))
         content = re.sub(r"#ifdef __GNUC__[\s\S]+?#endif(?=\n\n|\n//)", "", content)  # nopep8
-        content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", push, content, 1)  # nopep8
-        content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", pop, content, 1)  # nopep8
+        content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", push, content, count=1)  # nopep8
+        content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", pop, content, count=1)  # nopep8
         assert push in content
         assert pop in content
         # remove dummy assignment
@@ -300,8 +300,8 @@ with code_generation_context.CodeGeneration() as ctx:
                 push, pop = custom_additional_extensions.generate_device_preprocessor(
                     "ubb_boundary", defines=("RESTRICT",))
                 content = re.sub(r"#ifdef __GNUC__[\s\S]+?#endif(?=\n\n|\n//)", "", content)  # nopep8
-                content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", push, content, 1)  # nopep8
-                content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", pop, content, 1)  # nopep8
+                content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", push, content, count=1)  # nopep8
+                content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", pop, content, count=1)  # nopep8
                 assert push in content
                 assert pop in content
             content = patch_unused_direction_arrays_kernel(

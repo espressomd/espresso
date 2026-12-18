@@ -20,9 +20,9 @@
 #include <walberla_bridge/LatticeModel.hpp>
 #include <walberla_bridge/VTKHandle.hpp>
 
-#include <blockforest/StructuredBlockForest.h>
-#include <field/vtk/VTKWriter.h>
-#include <vtk/VTKOutput.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/field/vtk/VTKWriter.h>
+#include <walberla/vtk/VTKOutput.h>
 
 #include <memory>
 #include <string>
