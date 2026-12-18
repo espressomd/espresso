@@ -17,13 +17,13 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 3247aa7395049ca5bfb69d34d55e45db19fa439c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include <cmath>
 
 #include "FrictionCouplingKernel_single_precision.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
 
 #define FUNC_PREFIX
 
@@ -33,11 +33,6 @@
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wunused-variable"
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning push
-#pragma warning(disable : 1599)
 #endif
 
 using namespace std;
@@ -65,12 +60,12 @@ static FUNC_PREFIX void frictioncouplingkernel_single_precision_frictioncoupling
 
 void FrictionCouplingKernel_single_precision::run(IBlock *block) {
 
-  auto f = block->getData<field::GhostLayerField<float, 3>>(fID);
   auto j = block->getData<field::GhostLayerField<float, 13>>(jID);
+  auto f = block->getData<field::GhostLayerField<float, 3>>(fID);
 
-  auto &kT = this->kT_;
   auto &D = this->D_;
   auto &rho_lb = this->rho_lb_;
+  auto &kT = this->kT_;
   WALBERLA_ASSERT_GREATER_EQUAL(-1, -int_c(f->nrOfGhostLayers()))
   float *RESTRICT _data_f = f->dataAt(-1, -1, -1, 0);
   WALBERLA_ASSERT_GREATER_EQUAL(-1, -int_c(j->nrOfGhostLayers()))
@@ -102,12 +97,12 @@ void FrictionCouplingKernel_single_precision::runOnCellInterval(const shared_ptr
   if (ci.empty())
     return;
 
-  auto f = block->getData<field::GhostLayerField<float, 3>>(fID);
   auto j = block->getData<field::GhostLayerField<float, 13>>(jID);
+  auto f = block->getData<field::GhostLayerField<float, 3>>(fID);
 
-  auto &kT = this->kT_;
   auto &D = this->D_;
   auto &rho_lb = this->rho_lb_;
+  auto &kT = this->kT_;
   WALBERLA_ASSERT_GREATER_EQUAL(ci.xMin() - 1, -int_c(f->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.yMin() - 1, -int_c(f->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.zMin() - 1, -int_c(f->nrOfGhostLayers()))
@@ -138,8 +133,4 @@ void FrictionCouplingKernel_single_precision::runOnCellInterval(const shared_ptr
 
 #if (defined WALBERLA_CXX_COMPILER_IS_GNU) || (defined WALBERLA_CXX_COMPILER_IS_CLANG)
 #pragma GCC diagnostic pop
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning pop
 #endif

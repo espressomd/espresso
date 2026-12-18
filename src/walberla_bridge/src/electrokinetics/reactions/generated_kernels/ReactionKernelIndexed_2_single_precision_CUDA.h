@@ -20,7 +20,7 @@
 
 // kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34,
 // sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit
-// 007e77e077ad9d22b5eed6f3d3118240993e553c
+// 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 /*
  * Boundary class.
@@ -30,16 +30,16 @@
 
 #pragma once
 
-#include <core/DataTypes.h>
+#include <walberla/core/DataTypes.h>
 
-#include <blockforest/StructuredBlockForest.h>
-#include <core/debug/Debug.h>
-#include <domain_decomposition/BlockDataID.h>
-#include <domain_decomposition/IBlock.h>
-#include <field/FlagField.h>
-#include <gpu/FieldCopy.h>
-#include <gpu/GPUField.h>
-#include <gpu/GPUWrapper.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/core/debug/Debug.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
+#include <walberla/domain_decomposition/IBlock.h>
+#include <walberla/field/FlagField.h>
+#include <walberla/gpu/FieldCopy.h>
+#include <walberla/gpu/GPUField.h>
+#include <walberla/gpu/GPUWrapper.h>
 
 #include <array>
 #include <cassert>

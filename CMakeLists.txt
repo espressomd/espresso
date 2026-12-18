@@ -19,16 +19,8 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-cmake_minimum_required(VERSION 3.31.6)
-cmake_policy(VERSION 3.31.6)
-if(POLICY CMP0167)
-  # use BoostConfig.cmake shipped with Boost 1.70+ instead of the one in CMake
-  cmake_policy(SET CMP0167 NEW)
-endif()
-if(POLICY CMP0168)
-  # FetchContent no longer relies on a sub-build
-  cmake_policy(SET CMP0168 NEW)
-endif()
+cmake_minimum_required(VERSION 4.2.1)
+cmake_policy(VERSION 4.2.1)
 message(STATUS "CMake version: ${CMAKE_VERSION}")
 # CMake modules/macros are in a subdirectory to keep this file cleaner
 set(CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
@@ -1107,7 +1099,7 @@ endif()
 
 if(ESPRESSO_BUILD_WITH_WALBERLA)
   if(NOT EXISTS ${FETCHCONTENT_BASE_DIR}/walberla-src)
-    find_package(waLBerla 7.2 QUIET)
+    find_package(waLBerla 7.5 QUIET)
     if(waLBerla_FOUND AND NOT TARGET walberla::core AND DEFINED
                                                         walberla_SOURCE_DIR)
       add_subdirectory(${walberla_SOURCE_DIR} ${walberla_BINARY_DIR}
@@ -1119,20 +1111,18 @@ if(ESPRESSO_BUILD_WITH_WALBERLA)
     FetchContent_Declare(
       walberla
       GIT_REPOSITORY https://github.com/lssfau/walberla.git
-      GIT_TAG        623a60c1 # v7.2 with patches
+      GIT_TAG        v7.5
       GIT_SHALLOW    FALSE
       GIT_SUBMODULES ""  # don't clone submodules
+      PATCH_COMMAND  patch -p0 -i ${CMAKE_CURRENT_SOURCE_DIR}/cmake/walberla.patch
       SYSTEM
     )
     # cmake-format: on
     string(REGEX REPLACE "([/\\]walberla)-src$" "\\1-build" walberla_BINARY_DIR
                          "${walberla_SOURCE_DIR}")
     set(WALBERLA_BUILD_TESTS off CACHE BOOL "")
-    set(WALBERLA_BUILD_TOOLS off CACHE BOOL "")
     set(WALBERLA_BUILD_LEGACY_LBM off CACHE BOOL "")
-    set(WALBERLA_BUILD_BENCHMARKS off CACHE BOOL "")
     set(WALBERLA_BUILD_TUTORIALS off CACHE BOOL "")
-    set(WALBERLA_BUILD_SHOWCASES off CACHE BOOL "")
     set(WALBERLA_BUILD_EXAMPLES off CACHE BOOL "")
     set(WALBERLA_BUILD_DOC off CACHE BOOL "")
     set(WALBERLA_BUILD_WITH_PYTHON off CACHE BOOL "")
@@ -1160,10 +1150,11 @@ if(ESPRESSO_BUILD_WITH_WALBERLA)
         $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,CrayClang,AppleClang,IntelLLVM>:-Wno-misleading-indentation>
         $<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Wno-misleading-indentation>
         -Wno-unused-but-set-variable)
-    target_link_libraries(walberla_sqlite
-                          PRIVATE espresso_walberla_sqlite_compiler_flags)
+    target_link_libraries(
+      walberla_extern_sqlite3
+      PRIVATE $<BUILD_INTERFACE:espresso_walberla_sqlite_compiler_flags>)
     target_compile_options(
-      sqlite3
+      walberla_sqlite
       PRIVATE
         $<$<COMPILE_LANG_AND_ID:C,GNU>:-Wno-discarded-qualifiers>
         $<$<COMPILE_LANG_AND_ID:C,Clang>:-Wno-incompatible-pointer-types-discards-qualifiers>
@@ -1181,10 +1172,7 @@ if(ESPRESSO_BUILD_WITH_WALBERLA)
   add_library(espresso::walberla_deps ALIAS espresso_walberla_deps)
   target_link_libraries(
     espresso_walberla_deps
-    INTERFACE walberla::core walberla::domain_decomposition
-              walberla::blockforest walberla::communication walberla::field
-              walberla::stencil walberla::vtk
-              $<$<BOOL:${WALBERLA_BUILD_WITH_FFTW}>:walberla::fft>
+    INTERFACE walberla::walberla
               $<$<BOOL:${WALBERLA_BUILD_WITH_CUDA}>:walberla::gpu>)
   if(ESPRESSO_BUILD_WITH_WALBERLA_AVX)
     function(espresso_avx_flags_callback COMPILER_AVX2_FLAG)

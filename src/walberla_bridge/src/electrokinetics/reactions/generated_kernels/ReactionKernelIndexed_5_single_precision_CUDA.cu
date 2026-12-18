@@ -17,12 +17,12 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 007e77e077ad9d22b5eed6f3d3118240993e553c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include "ReactionKernelIndexed_5_single_precision_CUDA.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
-#include "gpu/ErrorChecking.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
+#include "walberla/gpu/ErrorChecking.h"
 
 #define FUNC_PREFIX __global__
 
@@ -127,23 +127,23 @@ void ReactionKernelIndexed_5_single_precision_CUDA::run_impl(IBlock *block, Inde
 
   uint8_t *_data_indexVector = reinterpret_cast<uint8_t *>(pointer);
 
-  auto rho_2 = block->getData<gpu::GPUField<float>>(rho_2ID);
   auto rho_0 = block->getData<gpu::GPUField<float>>(rho_0ID);
+  auto rho_4 = block->getData<gpu::GPUField<float>>(rho_4ID);
   auto rho_1 = block->getData<gpu::GPUField<float>>(rho_1ID);
   auto rho_3 = block->getData<gpu::GPUField<float>>(rho_3ID);
-  auto rho_4 = block->getData<gpu::GPUField<float>>(rho_4ID);
+  auto rho_2 = block->getData<gpu::GPUField<float>>(rho_2ID);
 
+  auto &stoech_0 = stoech_0_;
+  auto &order_1 = order_1_;
   auto &stoech_1 = stoech_1_;
   auto &rate_coefficient = rate_coefficient_;
-  auto &stoech_2 = stoech_2_;
-  auto &stoech_3 = stoech_3_;
-  auto &order_4 = order_4_;
-  auto &stoech_4 = stoech_4_;
-  auto &order_2 = order_2_;
-  auto &order_0 = order_0_;
-  auto &stoech_0 = stoech_0_;
   auto &order_3 = order_3_;
-  auto &order_1 = order_1_;
+  auto &stoech_3 = stoech_3_;
+  auto &stoech_4 = stoech_4_;
+  auto &stoech_2 = stoech_2_;
+  auto &order_2 = order_2_;
+  auto &order_4 = order_4_;
+  auto &order_0 = order_0_;
   WALBERLA_ASSERT_GREATER_EQUAL(0, -int_c(rho_0->nrOfGhostLayers()))
   float *RESTRICT _data_rho_0 = rho_0->dataAt(0, 0, 0, 0);
   WALBERLA_ASSERT_GREATER_EQUAL(0, -int_c(rho_1->nrOfGhostLayers()))

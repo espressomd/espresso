@@ -17,13 +17,13 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 3247aa7395049ca5bfb69d34d55e45db19fa439c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include <cmath>
 
 #include "ReactionKernelBulk_1_single_precision.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
 
 #define FUNC_PREFIX
 
@@ -33,11 +33,6 @@
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wunused-variable"
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning push
-#pragma warning(disable : 1599)
 #endif
 
 using namespace std;
@@ -68,8 +63,8 @@ void ReactionKernelBulk_1_single_precision::run(IBlock *block) {
   auto rho_0 = block->getData<field::GhostLayerField<float, 1>>(rho_0ID);
 
   auto &stoech_0 = this->stoech_0_;
-  auto &order_0 = this->order_0_;
   auto &rate_coefficient = this->rate_coefficient_;
+  auto &order_0 = this->order_0_;
   WALBERLA_ASSERT_GREATER_EQUAL(0, -int_c(rho_0->nrOfGhostLayers()))
   float *RESTRICT _data_rho_0 = rho_0->dataAt(0, 0, 0, 0);
   WALBERLA_ASSERT_GREATER_EQUAL(rho_0->xSizeWithGhostLayer(), int64_t(int64_c(rho_0->xSize()) + 0))
@@ -97,8 +92,8 @@ void ReactionKernelBulk_1_single_precision::runOnCellInterval(const shared_ptr<S
   auto rho_0 = block->getData<field::GhostLayerField<float, 1>>(rho_0ID);
 
   auto &stoech_0 = this->stoech_0_;
-  auto &order_0 = this->order_0_;
   auto &rate_coefficient = this->rate_coefficient_;
+  auto &order_0 = this->order_0_;
   WALBERLA_ASSERT_GREATER_EQUAL(ci.xMin(), -int_c(rho_0->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.yMin(), -int_c(rho_0->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.zMin(), -int_c(rho_0->nrOfGhostLayers()))
@@ -120,8 +115,4 @@ void ReactionKernelBulk_1_single_precision::runOnCellInterval(const shared_ptr<S
 
 #if (defined WALBERLA_CXX_COMPILER_IS_GNU) || (defined WALBERLA_CXX_COMPILER_IS_CLANG)
 #pragma GCC diagnostic pop
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning pop
 #endif

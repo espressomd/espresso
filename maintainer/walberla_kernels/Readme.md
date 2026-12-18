@@ -28,7 +28,7 @@ The kernels can be regenerated with this shell script:
 ```sh
 # adapt these paths to the build environment
 source codegen/bin/activate
-export PYTHONPATH="$(realpath build/_deps/walberla-src/python/)"
+export PYTHONPATH="$(realpath $(git rev-parse --show-toplevel)/build/_deps/walberla-src/extra/legacy_codegen/src/)"
 
 # convenience functions
 function generate_lb_kernels {

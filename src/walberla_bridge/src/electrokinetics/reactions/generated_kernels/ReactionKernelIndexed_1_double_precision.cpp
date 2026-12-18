@@ -17,11 +17,11 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 3247aa7395049ca5bfb69d34d55e45db19fa439c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include "ReactionKernelIndexed_1_double_precision.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
 
 #define FUNC_PREFIX
 
@@ -37,7 +37,7 @@ namespace pystencils {
 #pragma GCC diagnostic ignored "-Wconversion"
 #endif
 
-#if defined(__CUDACC__) and !defined(__clang__)
+#ifdef __CUDACC__
 #pragma push
 #ifdef __NVCC_DIAG_PRAGMA_SUPPORT__
 #pragma nv_diag_suppress 177
@@ -69,7 +69,7 @@ static FUNC_PREFIX void reactionkernelindexed_1_double_precision_boundary_Reacti
 #pragma GCC diagnostic pop
 #endif
 
-#if defined(__CUDACC__) and !defined(__clang__)
+#ifdef __CUDACC__
 #pragma pop
 #endif
 
@@ -85,9 +85,9 @@ void ReactionKernelIndexed_1_double_precision::run_impl(IBlock *block, IndexVect
 
   auto rho_0 = block->getData<field::GhostLayerField<double, 1>>(rho_0ID);
 
+  auto &stoech_0 = stoech_0_;
   auto &rate_coefficient = rate_coefficient_;
   auto &order_0 = order_0_;
-  auto &stoech_0 = stoech_0_;
   WALBERLA_ASSERT_GREATER_EQUAL(0, -int_c(rho_0->nrOfGhostLayers()))
   double *RESTRICT _data_rho_0 = rho_0->dataAt(0, 0, 0, 0);
   const int64_t _stride_rho_0_0 = int64_t(rho_0->xStride());

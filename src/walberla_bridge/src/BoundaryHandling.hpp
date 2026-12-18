@@ -23,11 +23,11 @@
 
 #include "utils/types_conversion.hpp"
 
-#include <blockforest/StructuredBlockForest.h>
-#include <domain_decomposition/BlockDataID.h>
-#include <domain_decomposition/IBlock.h>
-#include <field/FlagField.h>
-#include <field/FlagUID.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
+#include <walberla/domain_decomposition/IBlock.h>
+#include <walberla/field/FlagField.h>
+#include <walberla/field/FlagUID.h>
 
 #include <utils/Vector.hpp>
 

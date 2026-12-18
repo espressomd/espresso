@@ -19,9 +19,9 @@
 
 #pragma once
 
-#include <blockforest/communication/UniformBufferedScheme.h>
-#include <field/GhostLayerField.h>
-#include <field/communication/PackInfo.h>
+#include <walberla/blockforest/communication/UniformBufferedScheme.h>
+#include <walberla/field/GhostLayerField.h>
+#include <walberla/field/communication/PackInfo.h>
 
 #include <walberla_bridge/Architecture.hpp>
 

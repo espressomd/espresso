@@ -17,12 +17,12 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 007e77e077ad9d22b5eed6f3d3118240993e553c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include "ReactionKernelIndexed_2_double_precision_CUDA.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
-#include "gpu/ErrorChecking.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
+#include "walberla/gpu/ErrorChecking.h"
 
 #define FUNC_PREFIX __global__
 
@@ -121,11 +121,11 @@ void ReactionKernelIndexed_2_double_precision_CUDA::run_impl(IBlock *block, Inde
   auto rho_0 = block->getData<gpu::GPUField<double>>(rho_0ID);
   auto rho_1 = block->getData<gpu::GPUField<double>>(rho_1ID);
 
-  auto &stoech_0 = stoech_0_;
+  auto &rate_coefficient = rate_coefficient_;
   auto &stoech_1 = stoech_1_;
   auto &order_1 = order_1_;
-  auto &rate_coefficient = rate_coefficient_;
   auto &order_0 = order_0_;
+  auto &stoech_0 = stoech_0_;
   WALBERLA_ASSERT_GREATER_EQUAL(0, -int_c(rho_0->nrOfGhostLayers()))
   double *RESTRICT _data_rho_0 = rho_0->dataAt(0, 0, 0, 0);
   WALBERLA_ASSERT_GREATER_EQUAL(0, -int_c(rho_1->nrOfGhostLayers()))

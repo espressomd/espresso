@@ -19,22 +19,24 @@
 
 #pragma once
 
-#include <blockforest/communication/UniformBufferedScheme.h>
-#include <field/AddToStorage.h>
-#include <field/FlagField.h>
-#include <field/FlagUID.h>
-#include <field/GhostLayerField.h>
-#include <field/communication/PackInfo.h>
-#include <field/iterators/IteratorMacros.h>
-#include <field/vtk/FlagFieldCellFilter.h>
-#include <field/vtk/VTKWriter.h>
-#include <stencil/D3Q27.h>
 #include <waLBerlaDefinitions.h>
-#if defined(__CUDACC__) and defined(WALBERLA_BUILD_WITH_CUDA)
-#include <gpu/AddGPUFieldToStorage.h>
-#include <gpu/communication/MemcpyPackInfo.h>
-#include <gpu/communication/UniformGPUScheme.h>
-#endif
+#include <walberla/blockforest/communication/UniformBufferedScheme.h>
+#include <walberla/field/AddToStorage.h>
+#include <walberla/field/FlagField.h>
+#include <walberla/field/FlagUID.h>
+#include <walberla/field/GhostLayerField.h>
+#include <walberla/field/communication/PackInfo.h>
+#include <walberla/field/iterators/IteratorMacros.h>
+#include <walberla/field/vtk/FlagFieldCellFilter.h>
+#include <walberla/field/vtk/VTKWriter.h>
+#include <walberla/stencil/D3Q27.h>
+#if defined(WALBERLA_BUILD_WITH_GPU_SUPPORT)
+#if defined(__CUDACC__) or defined(__HIPCC__)
+#include <walberla/gpu/AddGPUFieldToStorage.h>
+#include <walberla/gpu/communication/MemcpyPackInfo.h>
+#include <walberla/gpu/communication/UniformGPUScheme.h>
+#endif // defined(__CUDACC__) or defined(__HIPCC__)
+#endif // WALBERLA_BUILD_WITH_GPU_SUPPORT
 
 #include "../BoundaryHandling.hpp"
 #include "../BoundaryPackInfo.hpp"

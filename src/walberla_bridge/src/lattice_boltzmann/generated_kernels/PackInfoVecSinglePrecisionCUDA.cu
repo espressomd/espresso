@@ -17,19 +17,19 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 007e77e077ad9d22b5eed6f3d3118240993e553c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
-#include "core/DataTypes.h"
-#include "core/cell/CellInterval.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/cell/CellInterval.h"
 
-#include "domain_decomposition/IBlock.h"
+#include "walberla/domain_decomposition/IBlock.h"
 
-#include "stencil/Directions.h"
+#include "walberla/stencil/Directions.h"
 
-#include "core/DataTypes.h"
-#include "core/cell/CellInterval.h"
-#include "domain_decomposition/IBlock.h"
-#include "stencil/Directions.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/cell/CellInterval.h"
+#include "walberla/domain_decomposition/IBlock.h"
+#include "walberla/stencil/Directions.h"
 
 #include "PackInfoVecSinglePrecisionCUDA.h"
 

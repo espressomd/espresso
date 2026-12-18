@@ -1,0 +1,7 @@
+--- cmake/walberla_dependencies.cmake
++++ cmake/walberla_dependencies.cmake
+@@ -9,3 +9,3 @@
+ set (WALBERLA_MPI_MIN_VERSION 3.1)
+-set (WALBERLA_CUDA_MIN_VERSION 12.8)
++set (WALBERLA_CUDA_MIN_VERSION 12.4)
+ set (WALBERLA_HIP_MIN_VERSION 6.1)

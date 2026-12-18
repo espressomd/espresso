@@ -18,7 +18,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 007e77e077ad9d22b5eed6f3d3118240993e553c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 /**
  * @file
@@ -27,18 +27,18 @@
  * https://i10git.cs.fau.de/walberla/walberla/-/blob/a16141524c58ab88386e2a0f8fdd7c63c5edd704/python/lbmpy_walberla/templates/LatticeModel.tmpl.h
  */
 
-#include <core/DataTypes.h>
-#include <core/cell/Cell.h>
-#include <core/cell/CellInterval.h>
-#include <core/math/Matrix3.h>
-#include <core/math/Vector3.h>
+#include <walberla/core/DataTypes.h>
+#include <walberla/core/cell/Cell.h>
+#include <walberla/core/cell/CellInterval.h>
+#include <walberla/core/math/Matrix3.h>
+#include <walberla/core/math/Vector3.h>
 
-#include <field/iterators/IteratorMacros.h>
+#include <walberla/field/iterators/IteratorMacros.h>
 
-#include <gpu/FieldAccessor.h>
-#include <gpu/FieldIndexing.h>
-#include <gpu/GPUField.h>
-#include <gpu/Kernel.h>
+#include <walberla/gpu/FieldAccessor.h>
+#include <walberla/gpu/FieldIndexing.h>
+#include <walberla/gpu/GPUField.h>
+#include <walberla/gpu/Kernel.h>
 
 #include <thrust/copy.h>
 #include <thrust/device_ptr.h>

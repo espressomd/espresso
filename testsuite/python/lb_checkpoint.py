@@ -55,9 +55,13 @@ class LBCheckpoint:
     an unthermalized fluid with Lees-Edwards boundary conditions.
     """
 
-    system = espressomd.System(box_l=3 * [BOX_L])
+    box_l = 3 * [12. * AGRID]
+    system = espressomd.System(box_l=box_l)
     system.time_step = TIME_STEP
     system.cell_system.skin = 0.4 * AGRID
+
+    def setUp(self):
+        self.system.box_l = self.box_l
 
     def tearDown(self):
         self.system.thermostat.turn_off()
@@ -78,9 +82,9 @@ class LBCheckpoint:
             normal[wall_axis] = 1.
             velocity = np.roll([0., 0.02, -0.01], wall_axis)
             lbf.add_boundary_from_shape(
-                espressomd.shapes.Wall(normal=normal, dist=1.5))
+                espressomd.shapes.Wall(normal=normal, dist=AGRID))
             lbf.add_boundary_from_shape(
-                espressomd.shapes.Wall(normal=-normal, dist=-(BOX_L - 1.)),
+                espressomd.shapes.Wall(normal=-normal, dist=-(self.box_l[wall_axis] - AGRID)),  # nopep8
                 velocity=velocity)
         return lbf
 
@@ -124,7 +128,7 @@ class LBCheckpoint:
                 # couple to the Lees-Edwards-shifted ghost layer
                 pos = np.array([[4.2, 1.1, 3.3], [4.8, 3.9, 5.6],
                                 [3.3, 6.4, 7.7], [6.1, 0.2, 9.4],
-                                [8.6, BOX_L - 0.3, 4.4]])
+                                [8.6, self.box_l[1] - 0.3, 4.4]])
                 vel = np.array([[0.1, -0.2, 0.3], [-0.3, 0.1, 0.2],
                                 [0.2, 0.3, -0.1], [-0.1, 0.1, 0.2],
                                 [0.2, -0.1, -0.3]])
@@ -238,6 +242,7 @@ class LBCheckpointWalberlaSinglePrecisionGPU(LBCheckpoint,
     lb_params = {"single_precision": True, "gpu": True}
     rtol = 1e-6
     atol = 1e-6
+    box_l = [BOX_L / 2., BOX_L / 2., BOX_L / 2.]
 
 
 if __name__ == "__main__":

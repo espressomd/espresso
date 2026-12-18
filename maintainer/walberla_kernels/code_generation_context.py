@@ -32,7 +32,8 @@ def add_metadata_codegen_toolchain():
     Add metadata at the beginning of generated kernels to document the
     pystencils/lbmpy/sympy toolchain that was used to create them.
     """
-    walberla_root = lbmpy_walberla.__file__.split("/python/lbmpy_walberla/")[0]
+    walberla_root = lbmpy_walberla.__file__.split(
+        "/extra/legacy_codegen/src/lbmpy_walberla/")[0]
     with open(os.path.join(walberla_root, ".git/HEAD")) as f:
         walberla_commit = f.read()
     if walberla_commit.startswith("ref: refs/heads/master"):

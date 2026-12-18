@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-26
+    runs-on: xcode-27
     if: ${{ github.repository == 'espressomd/espresso' }}
     steps:
       - name: Checkout
@@ -30,7 +30,7 @@ jobs:
          echo "::group::List available Xcode compilers"
          ls /Applications | grep Xcode
          echo "::endgroup::"
-         sudo xcode-select -switch /Applications/Xcode_26.6.0.app
+         sudo xcode-select -switch /Applications/Xcode_27.3.0.app
          # Python dependencies
          python -m venv venv
          . venv/bin/activate
@@ -78,7 +78,9 @@ jobs:
         run: lscpu | egrep 'Model name|Socket|Thread|NUMA|CPU\(s\)'
       - name: Build and check
         run: |
+         if ! test -d venv; then python3 -m venv --system-site-packages venv; fi
          if test -d venv; then . venv/bin/activate; fi
+         pip install "cmake==4.2.3"
          bash maintainer/CI/build_cmake.sh
         env:
           build_procs: 4

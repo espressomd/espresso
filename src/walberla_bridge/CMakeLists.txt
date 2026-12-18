@@ -93,7 +93,7 @@ add_library(espresso::walberla_codegen::compiler_flags ALIAS
 target_compile_options(
   espresso_walberla_compiler_flags
   INTERFACE
-  $<$<COMPILE_LANG_AND_ID:CXX,CrayClang,IntelLLVM>:-Wno-reorder-ctor>
+  $<$<COMPILE_LANG_AND_ID:CXX,CrayClang,AppleClang,IntelLLVM>:-Wno-reorder-ctor>
   $<$<COMPILE_LANG_AND_ID:CXX,NVHPC,NVIDIA>:--diag_suppress=code_is_unreachable>
   $<$<COMPILE_LANG_AND_ID:CXX,NVHPC,NVIDIA>:--diag_suppress=integer_sign_change>
   $<$<COMPILE_LANG_AND_ID:CXX,NVHPC,NVIDIA>:--diag_suppress=conversion_function_not_usable>
@@ -106,7 +106,7 @@ target_compile_options(
   INTERFACE
   $<$<COMPILE_LANGUAGE:CXX>:-Wno-cast-align>
   $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-shadow=compatible-local>
-  $<$<COMPILE_LANG_AND_ID:CXX,CrayClang,IntelLLVM>:-Wno-reorder-ctor>
+  $<$<COMPILE_LANG_AND_ID:CXX,CrayClang,AppleClang,IntelLLVM>:-Wno-reorder-ctor>
   $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang,IntelLLVM>:-Wno-implicit-int-float-conversion>
   # silence diagnostics from MPI vendors
   $<$<AND:$<STREQUAL:${ESPRESSO_MPIEXEC_VENDOR},OpenMPI>,$<COMPILE_LANG_AND_ID:CXX,Clang,IntelLLVM,AppleClang>>:-Wno-cast-function-type-mismatch>

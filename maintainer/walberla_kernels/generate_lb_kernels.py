@@ -260,7 +260,7 @@ def generate_packinfo_kernels(ctx, data_type, fields):
             # add missing includes
             token = '#include "PackInfo'
             assert token in content
-            content = content.replace(token, f'#include "core/DataTypes.h"\n#include "core/cell/CellInterval.h"\n#include "domain_decomposition/IBlock.h"\n#include "stencil/Directions.h"\n\n{token}')  # nopep8
+            content = content.replace(token, f'#include "walberla/core/DataTypes.h"\n#include "walberla/core/cell/CellInterval.h"\n#include "walberla/domain_decomposition/IBlock.h"\n#include "walberla/stencil/Directions.h"\n\n{token}')  # nopep8
         return content
 
     for params, target_suffix in paramlist(parameters, ["CPU_linear", "GPU"]):
@@ -295,8 +295,8 @@ def generate_boundary_kernels(ctx, method, data_type):
             push, pop = custom_additional_extensions.generate_device_preprocessor(
                 "ubb_boundary", defines=("RESTRICT",))
             content = re.sub(r"#ifdef __GNUC__[\s\S]+?#endif(?=\n\n|\n//)", "", content)  # nopep8
-            content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", push, content, 1)  # nopep8
-            content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", pop, content, 1)  # nopep8
+            content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", push, content, count=1)  # nopep8
+            content = re.sub(r"#ifdef __CUDACC__[\s\S]+?#endif(?=\n\n|\n//)", pop, content, count=1)  # nopep8
             assert push in content
             assert pop in content
         return content

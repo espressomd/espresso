@@ -20,7 +20,7 @@
 
 // kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34,
 // sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit
-// 3247aa7395049ca5bfb69d34d55e45db19fa439c
+// 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 /*
  * Lattice field accessors.
@@ -30,12 +30,12 @@
 
 #pragma once
 
-#include <core/DataTypes.h>
-#include <core/cell/Cell.h>
-#include <core/cell/CellInterval.h>
-#include <core/math/Vector3.h>
+#include <walberla/core/DataTypes.h>
+#include <walberla/core/cell/Cell.h>
+#include <walberla/core/cell/CellInterval.h>
+#include <walberla/core/math/Vector3.h>
 
-#include <field/GhostLayerField.h>
+#include <walberla/field/GhostLayerField.h>
 
 #include <array>
 #include <cassert>

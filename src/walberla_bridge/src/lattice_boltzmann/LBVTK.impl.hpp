@@ -25,7 +25,7 @@
  * @ref walberla::LBWalberlaImpl.
  */
 
-#include <field/iterators/IteratorMacros.h>
+#include <walberla/field/iterators/IteratorMacros.h>
 
 #include <memory>
 #include <optional>

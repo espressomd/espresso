@@ -19,20 +19,21 @@
 
 // kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34,
 // sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit
-// 007e77e077ad9d22b5eed6f3d3118240993e553c
+// 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #pragma once
-#include "core/DataTypes.h"
-#include "core/logging/Logging.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/logging/Logging.h"
 
-#include "blockforest/StructuredBlockForest.h"
-#include "core/debug/Debug.h"
-#include "domain_decomposition/BlockDataID.h"
-#include "domain_decomposition/IBlock.h"
-#include "field/FlagField.h"
-#include "gpu/FieldCopy.h"
-#include "gpu/GPUField.h"
-#include "gpu/GPUWrapper.h"
+#include "walberla/blockforest/BlockDataHandling.h"
+#include "walberla/blockforest/StructuredBlockForest.h"
+#include "walberla/core/debug/Debug.h"
+#include "walberla/domain_decomposition/BlockDataID.h"
+#include "walberla/domain_decomposition/IBlock.h"
+#include "walberla/field/FlagField.h"
+#include "walberla/gpu/FieldCopy.h"
+#include "walberla/gpu/GPUField.h"
+#include "walberla/gpu/GPUWrapper.h"
 
 #include <functional>
 #include <memory>
@@ -126,17 +127,23 @@ public:
     std::vector<GpuIndexVector> gpuVectors_;
   };
 
+  class IndexVectorsHandling
+      : public blockforest::AlwaysInitializeBlockDataHandling<IndexVectors> {
+  public:
+    IndexVectors *initialize(IBlock *const /*block*/) override {
+      return new IndexVectors();
+    }
+  };
+
   FixedFlux_double_precision_CUDA(
       const std::shared_ptr<StructuredBlockForest> &blocks, BlockDataID fluxID_,
       std::function<Vector3<double>(const Cell &,
                                     const shared_ptr<StructuredBlockForest> &,
                                     IBlock &)> &fluxCallback)
       : elementInitaliser(fluxCallback), fluxID(fluxID_) {
-    auto createIdxVector = [](IBlock *const, StructuredBlockStorage *const) {
-      return new IndexVectors();
-    };
-    indexVectorID = blocks->addStructuredBlockData<IndexVectors>(
-        createIdxVector, "IndexField_FixedFlux_double_precision_CUDA");
+    indexVectorID =
+        blocks->addBlockData(std::make_shared<IndexVectorsHandling>(),
+                             "IndexField_FixedFlux_double_precision_CUDA");
   }
 
   void run(IBlock *block, gpuStream_t stream = nullptr);

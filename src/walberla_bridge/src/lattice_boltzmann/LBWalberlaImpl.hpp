@@ -26,19 +26,21 @@
  * (see <tt>maintainer/walberla_kernels</tt>).
  */
 
-#include <blockforest/Initialization.h>
-#include <blockforest/StructuredBlockForest.h>
-#include <domain_decomposition/BlockDataID.h>
-#include <domain_decomposition/IBlock.h>
-#include <field/AddToStorage.h>
-#include <field/vtk/FlagFieldCellFilter.h>
-#include <field/vtk/VTKWriter.h>
-#include <stencil/D3Q19.h>
-#include <stencil/D3Q27.h>
 #include <waLBerlaDefinitions.h>
-#if defined(__CUDACC__) and defined(WALBERLA_BUILD_WITH_CUDA)
-#include <gpu/AddGPUFieldToStorage.h>
-#endif
+#include <walberla/blockforest/Initialization.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
+#include <walberla/domain_decomposition/IBlock.h>
+#include <walberla/field/AddToStorage.h>
+#include <walberla/field/vtk/FlagFieldCellFilter.h>
+#include <walberla/field/vtk/VTKWriter.h>
+#include <walberla/stencil/D3Q19.h>
+#include <walberla/stencil/D3Q27.h>
+#if defined(WALBERLA_BUILD_WITH_GPU_SUPPORT)
+#if defined(__CUDACC__) or defined(__HIPCC__)
+#include <walberla/gpu/AddGPUFieldToStorage.h>
+#endif // defined(__CUDACC__) or defined(__HIPCC__)
+#endif // WALBERLA_BUILD_WITH_GPU_SUPPORT
 
 #include "../BoundaryHandling.hpp"
 #include "../BoundaryPackInfo.hpp"

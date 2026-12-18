@@ -17,11 +17,11 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 007e77e077ad9d22b5eed6f3d3118240993e553c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include "DynamicUBBDoublePrecision.h"
-#include "core/DataTypes.h"
-#include "core/Macros.h"
+#include "walberla/core/DataTypes.h"
+#include "walberla/core/Macros.h"
 
 #define FUNC_PREFIX
 
@@ -37,7 +37,7 @@ namespace lbm {
 #pragma GCC diagnostic ignored "-Wconversion"
 #endif
 
-#if defined(__CUDACC__) && !defined(__clang__)
+#ifdef __CUDACC__
 #pragma push
 #ifdef __NVCC_DIAG_PRAGMA_SUPPORT__
 #pragma nv_diag_suppress 177
@@ -88,7 +88,7 @@ static FUNC_PREFIX void dynamicubbdoubleprecision_boundary_DynamicUBBDoublePreci
 #pragma GCC diagnostic pop
 #endif
 
-#if defined(__CUDACC__) && !defined(__clang__)
+#ifdef __CUDACC__
 #pragma pop
 #endif
 

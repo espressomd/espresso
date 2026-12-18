@@ -26,20 +26,20 @@
 
 #pragma once
 
-#include <core/DataTypes.h>
+#include <walberla/core/DataTypes.h>
 
 {% if target is equalto 'cpu' -%}
-#include <field/GhostLayerField.h>
+#include <walberla/field/GhostLayerField.h>
 {%- elif target is equalto 'gpu' -%}
-#include <gpu/FieldCopy.h>
-#include <gpu/GPUField.h>
-#include <gpu/GPUWrapper.h>
+#include <walberla/gpu/FieldCopy.h>
+#include <walberla/gpu/GPUField.h>
+#include <walberla/gpu/GPUWrapper.h>
 {%- endif %}
-#include <domain_decomposition/BlockDataID.h>
-#include <domain_decomposition/IBlock.h>
-#include <blockforest/StructuredBlockForest.h>
-#include <field/FlagField.h>
-#include <core/debug/Debug.h>
+#include <walberla/domain_decomposition/BlockDataID.h>
+#include <walberla/domain_decomposition/IBlock.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/field/FlagField.h>
+#include <walberla/core/debug/Debug.h>
 
 #include <array>
 #include <cassert>

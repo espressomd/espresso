@@ -22,11 +22,11 @@
 
 #include "utils/types_conversion.hpp"
 
-#include <blockforest/Initialization.h>
-#include <blockforest/StructuredBlockForest.h>
-#include <core/DataTypes.h>
-#include <core/cell/Cell.h>
-#include <domain_decomposition/IBlock.h>
+#include <walberla/blockforest/Initialization.h>
+#include <walberla/blockforest/StructuredBlockForest.h>
+#include <walberla/core/DataTypes.h>
+#include <walberla/core/cell/Cell.h>
+#include <walberla/domain_decomposition/IBlock.h>
 
 #include <utils/Vector.hpp>
 
@@ -34,6 +34,7 @@
 #include <initializer_list>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -47,7 +48,7 @@ LatticeWalberla::LatticeWalberla(Utils::Vector3i const &grid_dimensions,
   using walberla::real_t;
   using walberla::uint_c;
 
-  for (auto const i : {0u, 1u, 2u}) {
+  for (auto const i : std::views::iota(0u, 3u)) {
     if (m_grid_dimensions[i] % node_grid[i] != 0) {
       throw std::runtime_error(
           "Lattice grid dimensions and MPI node grid are not compatible.");
@@ -89,7 +90,8 @@ LatticeWalberla::get_local_domain() const {
   auto bb = to_vector3d(m_blocks->begin()->getAABB().max());
   for (auto const &block : *m_blocks) {
     auto cc = block.getAABB();
-    for (auto const i : {0u, 1u, 2u}) {
+    // a range-based for loop would trigger Clang-Tidy false positives
+    for (unsigned i = 0u; i < 3u; ++i) {
       aa[i] = std::min(aa[i], cc.min()[i]);
       bb[i] = std::max(bb[i], cc.max()[i]);
     }
@@ -139,7 +141,7 @@ LatticeWalberla::calc_grid_dimensions(Utils::Vector3d const &box_size,
       Utils::Vector3i{{static_cast<int>(std::round(box_size[0] / agrid)),
                        static_cast<int>(std::round(box_size[1] / agrid)),
                        static_cast<int>(std::round(box_size[2] / agrid))}};
-  for (auto const i : {0u, 1u, 2u}) {
+  for (auto const i : std::views::iota(0u, 3u)) {
     if (std::abs(grid_dimensions[i] * agrid - box_size[i]) / box_size[i] >
         std::numeric_limits<double>::epsilon()) {
       throw std::runtime_error(

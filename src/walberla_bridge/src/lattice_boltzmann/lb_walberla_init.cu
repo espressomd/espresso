@@ -44,8 +44,8 @@
 #include <walberla_bridge/LatticeWalberla.hpp>
 #include <walberla_bridge/lattice_boltzmann/LBWalberlaBase.hpp>
 
-#include <gpu/DeviceSelectMPI.h>
 #include <waLBerlaDefinitions.h>
+#include <walberla/gpu/DeviceSelectMPI.h>
 
 #include <memory>
 #include <stdexcept>

@@ -28,6 +28,7 @@
 #include <memory>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 
 class BondedInteractionsMapTest : public BondedInteractionsMap {
 public:
@@ -64,7 +65,8 @@ BOOST_AUTO_TEST_CASE(insert_bond_types) {
   BOOST_REQUIRE_EQUAL(mock_core.size(), 2);
   // try to access non-existent element
   BOOST_CHECK_THROW(bond_map.at(bond_map.get_next_key()), std::out_of_range);
-  BOOST_CHECK_THROW(mock_core.at(bond_map.get_next_key()), std::out_of_range);
+  BOOST_CHECK_THROW(std::ignore = mock_core.at(bond_map.get_next_key()),
+                    std::out_of_range);
   // check that both elements are "contained" in the map
   BOOST_TEST(bond_map.contains(first_key));
   BOOST_TEST(bond_map.contains(second_key));
