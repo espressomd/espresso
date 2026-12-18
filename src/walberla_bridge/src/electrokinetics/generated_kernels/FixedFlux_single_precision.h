@@ -19,12 +19,13 @@
 
 // kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34,
 // sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit
-// 3247aa7395049ca5bfb69d34d55e45db19fa439c
+// 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #pragma once
 #include "walberla/core/DataTypes.h"
 #include "walberla/core/logging/Logging.h"
 
+#include "walberla/blockforest/BlockDataHandling.h"
 #include "walberla/blockforest/StructuredBlockForest.h"
 #include "walberla/core/debug/Debug.h"
 #include "walberla/domain_decomposition/BlockDataID.h"
@@ -91,17 +92,23 @@ public:
     std::vector<CpuIndexVector> cpuVectors_{NUM_TYPES};
   };
 
+  class IndexVectorsHandling
+      : public blockforest::AlwaysInitializeBlockDataHandling<IndexVectors> {
+  public:
+    IndexVectors *initialize(IBlock *const /*block*/) override {
+      return new IndexVectors();
+    }
+  };
+
   FixedFlux_single_precision(
       const std::shared_ptr<StructuredBlockForest> &blocks, BlockDataID fluxID_,
       std::function<Vector3<float>(const Cell &,
                                    const shared_ptr<StructuredBlockForest> &,
                                    IBlock &)> &fluxCallback)
       : elementInitaliser(fluxCallback), fluxID(fluxID_) {
-    auto createIdxVector = [](IBlock *const, StructuredBlockStorage *const) {
-      return new IndexVectors();
-    };
-    indexVectorID = blocks->addStructuredBlockData<IndexVectors>(
-        createIdxVector, "IndexField_FixedFlux_single_precision");
+    indexVectorID =
+        blocks->addBlockData(std::make_shared<IndexVectorsHandling>(),
+                             "IndexField_FixedFlux_single_precision");
   }
 
   void run(IBlock *block);

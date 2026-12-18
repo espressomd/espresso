@@ -17,7 +17,7 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 272d4a09ec35da50685afc9586645e1b9984b423
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include <cmath>
 
@@ -33,11 +33,6 @@
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wunused-variable"
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning push
-#pragma warning(disable : 1599)
 #endif
 
 using namespace std;
@@ -314,12 +309,12 @@ void StreamCollideSweepLeesEdwardsDoublePrecision::run(IBlock *block) {
     }
   }
 
-  auto &v_s = this->v_s_;
-  auto &omega_bulk = this->omega_bulk_;
   auto &omega_even = this->omega_even_;
-  auto &omega_shear = this->omega_shear_;
   auto &omega_odd = this->omega_odd_;
+  auto &omega_shear = this->omega_shear_;
+  auto &omega_bulk = this->omega_bulk_;
   auto &lebc_top_index = this->lebc_top_index_;
+  auto &v_s = this->v_s_;
   auto &lebc_bot_index = this->lebc_bot_index_;
   WALBERLA_ASSERT_GREATER_EQUAL(-1, -int_c(force->nrOfGhostLayers()))
   double *RESTRICT const _data_force = force->dataAt(-1, -1, -1, 0);
@@ -377,12 +372,12 @@ void StreamCollideSweepLeesEdwardsDoublePrecision::runOnCellInterval(const share
     }
   }
 
-  auto &v_s = this->v_s_;
-  auto &omega_bulk = this->omega_bulk_;
   auto &omega_even = this->omega_even_;
-  auto &omega_shear = this->omega_shear_;
   auto &omega_odd = this->omega_odd_;
+  auto &omega_shear = this->omega_shear_;
+  auto &omega_bulk = this->omega_bulk_;
   auto &lebc_top_index = this->lebc_top_index_;
+  auto &v_s = this->v_s_;
   auto &lebc_bot_index = this->lebc_bot_index_;
   WALBERLA_ASSERT_GREATER_EQUAL(ci.xMin() - 1, -int_c(force->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.yMin() - 1, -int_c(force->nrOfGhostLayers()))
@@ -429,8 +424,4 @@ void StreamCollideSweepLeesEdwardsDoublePrecision::runOnCellInterval(const share
 
 #if (defined WALBERLA_CXX_COMPILER_IS_GNU) || (defined WALBERLA_CXX_COMPILER_IS_CLANG)
 #pragma GCC diagnostic pop
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning pop
 #endif

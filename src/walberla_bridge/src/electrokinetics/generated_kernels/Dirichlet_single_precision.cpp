@@ -17,7 +17,7 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 3247aa7395049ca5bfb69d34d55e45db19fa439c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include "Dirichlet_single_precision.h"
 #include "walberla/core/DataTypes.h"
@@ -37,7 +37,7 @@ namespace pystencils {
 #pragma GCC diagnostic ignored "-Wconversion"
 #endif
 
-#if defined(__CUDACC__) && !defined(__clang__)
+#ifdef __CUDACC__
 #pragma push
 #ifdef __NVCC_DIAG_PRAGMA_SUPPORT__
 #pragma nv_diag_suppress 177
@@ -67,7 +67,7 @@ static FUNC_PREFIX void dirichlet_single_precision_boundary_Dirichlet_single_pre
 #pragma GCC diagnostic pop
 #endif
 
-#if defined(__CUDACC__) && !defined(__clang__)
+#ifdef __CUDACC__
 #pragma pop
 #endif
 

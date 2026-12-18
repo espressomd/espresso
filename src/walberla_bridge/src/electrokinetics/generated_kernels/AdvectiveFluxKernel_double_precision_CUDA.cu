@@ -17,7 +17,7 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 007e77e077ad9d22b5eed6f3d3118240993e553c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include <cmath>
 
@@ -66,11 +66,6 @@
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wunused-variable"
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning push
-#pragma warning(disable : 1599)
 #endif
 
 using namespace std;
@@ -129,9 +124,9 @@ static FUNC_PREFIX __launch_bounds__(256) void advectivefluxkernel_double_precis
 
 void AdvectiveFluxKernel_double_precision_CUDA::run(IBlock *block, gpuStream_t stream) {
 
-  auto u = block->getData<gpu::GPUField<double>>(uID);
-  auto j = block->getData<gpu::GPUField<double>>(jID);
   auto rho = block->getData<gpu::GPUField<double>>(rhoID);
+  auto j = block->getData<gpu::GPUField<double>>(jID);
+  auto u = block->getData<gpu::GPUField<double>>(uID);
 
   WALBERLA_ASSERT_GREATER_EQUAL(-1, -int_c(j->nrOfGhostLayers()))
   double *RESTRICT const _data_j = j->dataAt(-1, -1, -1, 0);
@@ -176,9 +171,9 @@ void AdvectiveFluxKernel_double_precision_CUDA::runOnCellInterval(const shared_p
   if (ci.empty())
     return;
 
-  auto u = block->getData<gpu::GPUField<double>>(uID);
-  auto j = block->getData<gpu::GPUField<double>>(jID);
   auto rho = block->getData<gpu::GPUField<double>>(rhoID);
+  auto j = block->getData<gpu::GPUField<double>>(jID);
+  auto u = block->getData<gpu::GPUField<double>>(uID);
 
   WALBERLA_ASSERT_GREATER_EQUAL(ci.xMin() - 1, -int_c(j->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.yMin() - 1, -int_c(j->nrOfGhostLayers()))
@@ -224,8 +219,4 @@ void AdvectiveFluxKernel_double_precision_CUDA::runOnCellInterval(const shared_p
 
 #if (defined WALBERLA_CXX_COMPILER_IS_GNU) || (defined WALBERLA_CXX_COMPILER_IS_CLANG)
 #pragma GCC diagnostic pop
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning pop
 #endif

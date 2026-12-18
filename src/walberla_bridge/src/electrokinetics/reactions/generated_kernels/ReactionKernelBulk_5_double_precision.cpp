@@ -17,7 +17,7 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 3247aa7395049ca5bfb69d34d55e45db19fa439c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include <cmath>
 
@@ -33,11 +33,6 @@
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wunused-variable"
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning push
-#pragma warning(disable : 1599)
 #endif
 
 using namespace std;
@@ -73,23 +68,23 @@ static FUNC_PREFIX void reactionkernelbulk_5_double_precision_reactionkernelbulk
 
 void ReactionKernelBulk_5_double_precision::run(IBlock *block) {
 
+  auto rho_2 = block->getData<field::GhostLayerField<double, 1>>(rho_2ID);
   auto rho_0 = block->getData<field::GhostLayerField<double, 1>>(rho_0ID);
+  auto rho_4 = block->getData<field::GhostLayerField<double, 1>>(rho_4ID);
   auto rho_1 = block->getData<field::GhostLayerField<double, 1>>(rho_1ID);
   auto rho_3 = block->getData<field::GhostLayerField<double, 1>>(rho_3ID);
-  auto rho_4 = block->getData<field::GhostLayerField<double, 1>>(rho_4ID);
-  auto rho_2 = block->getData<field::GhostLayerField<double, 1>>(rho_2ID);
 
-  auto &stoech_2 = this->stoech_2_;
-  auto &rate_coefficient = this->rate_coefficient_;
-  auto &stoech_1 = this->stoech_1_;
-  auto &stoech_3 = this->stoech_3_;
-  auto &order_0 = this->order_0_;
   auto &stoech_0 = this->stoech_0_;
-  auto &order_2 = this->order_2_;
-  auto &order_4 = this->order_4_;
+  auto &stoech_1 = this->stoech_1_;
+  auto &order_0 = this->order_0_;
   auto &order_1 = this->order_1_;
-  auto &stoech_4 = this->stoech_4_;
   auto &order_3 = this->order_3_;
+  auto &stoech_4 = this->stoech_4_;
+  auto &stoech_3 = this->stoech_3_;
+  auto &order_4 = this->order_4_;
+  auto &rate_coefficient = this->rate_coefficient_;
+  auto &order_2 = this->order_2_;
+  auto &stoech_2 = this->stoech_2_;
   WALBERLA_ASSERT_GREATER_EQUAL(0, -int_c(rho_0->nrOfGhostLayers()))
   double *RESTRICT _data_rho_0 = rho_0->dataAt(0, 0, 0, 0);
   WALBERLA_ASSERT_GREATER_EQUAL(0, -int_c(rho_1->nrOfGhostLayers()))
@@ -134,23 +129,23 @@ void ReactionKernelBulk_5_double_precision::runOnCellInterval(const shared_ptr<S
   if (ci.empty())
     return;
 
+  auto rho_2 = block->getData<field::GhostLayerField<double, 1>>(rho_2ID);
   auto rho_0 = block->getData<field::GhostLayerField<double, 1>>(rho_0ID);
+  auto rho_4 = block->getData<field::GhostLayerField<double, 1>>(rho_4ID);
   auto rho_1 = block->getData<field::GhostLayerField<double, 1>>(rho_1ID);
   auto rho_3 = block->getData<field::GhostLayerField<double, 1>>(rho_3ID);
-  auto rho_4 = block->getData<field::GhostLayerField<double, 1>>(rho_4ID);
-  auto rho_2 = block->getData<field::GhostLayerField<double, 1>>(rho_2ID);
 
-  auto &stoech_2 = this->stoech_2_;
-  auto &rate_coefficient = this->rate_coefficient_;
-  auto &stoech_1 = this->stoech_1_;
-  auto &stoech_3 = this->stoech_3_;
-  auto &order_0 = this->order_0_;
   auto &stoech_0 = this->stoech_0_;
-  auto &order_2 = this->order_2_;
-  auto &order_4 = this->order_4_;
+  auto &stoech_1 = this->stoech_1_;
+  auto &order_0 = this->order_0_;
   auto &order_1 = this->order_1_;
-  auto &stoech_4 = this->stoech_4_;
   auto &order_3 = this->order_3_;
+  auto &stoech_4 = this->stoech_4_;
+  auto &stoech_3 = this->stoech_3_;
+  auto &order_4 = this->order_4_;
+  auto &rate_coefficient = this->rate_coefficient_;
+  auto &order_2 = this->order_2_;
+  auto &stoech_2 = this->stoech_2_;
   WALBERLA_ASSERT_GREATER_EQUAL(ci.xMin(), -int_c(rho_0->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.yMin(), -int_c(rho_0->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.zMin(), -int_c(rho_0->nrOfGhostLayers()))
@@ -200,8 +195,4 @@ void ReactionKernelBulk_5_double_precision::runOnCellInterval(const shared_ptr<S
 
 #if (defined WALBERLA_CXX_COMPILER_IS_GNU) || (defined WALBERLA_CXX_COMPILER_IS_CLANG)
 #pragma GCC diagnostic pop
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning pop
 #endif

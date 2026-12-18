@@ -19,7 +19,7 @@
 
 // kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34,
 // sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit
-// 272d4a09ec35da50685afc9586645e1b9984b423
+// 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #pragma once
 #include "walberla/core/DataTypes.h"

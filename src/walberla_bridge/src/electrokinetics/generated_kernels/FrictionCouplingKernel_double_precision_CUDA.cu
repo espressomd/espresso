@@ -17,7 +17,7 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4, lbmpy v1.4, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 17fc54c872bd8ceabf271a7e9e636c7c583f55af
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include <cmath>
 
@@ -33,11 +33,6 @@
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wunused-variable"
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning push
-#pragma warning(disable : 1599)
 #endif
 
 using namespace std;
@@ -63,8 +58,8 @@ void FrictionCouplingKernel_double_precision_CUDA::run(IBlock *block, gpuStream_
   auto j = block->getData<gpu::GPUField<double>>(jID);
   auto f = block->getData<gpu::GPUField<double>>(fID);
 
-  auto &D = this->D_;
   auto &rho_lb = this->rho_lb_;
+  auto &D = this->D_;
   auto &kT = this->kT_;
   WALBERLA_ASSERT_GREATER_EQUAL(-1, -int_c(f->nrOfGhostLayers()))
   double *RESTRICT _data_f = f->dataAt(-1, -1, -1, 0);
@@ -107,8 +102,8 @@ void FrictionCouplingKernel_double_precision_CUDA::runOnCellInterval(const share
   auto j = block->getData<gpu::GPUField<double>>(jID);
   auto f = block->getData<gpu::GPUField<double>>(fID);
 
-  auto &D = this->D_;
   auto &rho_lb = this->rho_lb_;
+  auto &D = this->D_;
   auto &kT = this->kT_;
   WALBERLA_ASSERT_GREATER_EQUAL(ci.xMin() - 1, -int_c(f->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.yMin() - 1, -int_c(f->nrOfGhostLayers()))
@@ -147,8 +142,4 @@ void FrictionCouplingKernel_double_precision_CUDA::runOnCellInterval(const share
 
 #if (defined WALBERLA_CXX_COMPILER_IS_GNU) || (defined WALBERLA_CXX_COMPILER_IS_CLANG)
 #pragma GCC diagnostic pop
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning pop
 #endif

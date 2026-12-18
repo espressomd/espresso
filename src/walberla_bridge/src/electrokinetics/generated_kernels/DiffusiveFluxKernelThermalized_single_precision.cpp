@@ -17,7 +17,7 @@
 //! \\author pystencils
 //======================================================================================================================
 
-// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 3247aa7395049ca5bfb69d34d55e45db19fa439c
+// kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34, sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #include <cmath>
 
@@ -35,11 +35,6 @@
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wunused-variable"
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning push
-#pragma warning(disable : 1599)
 #endif
 
 using namespace std;
@@ -430,17 +425,17 @@ void DiffusiveFluxKernelThermalized_single_precision::run(IBlock *block) {
   if (!this->configured_)
     WALBERLA_ABORT("This Sweep contains a configure function that needs to be called manually")
 
-  auto j = block->getData<field::GhostLayerField<float, 13>>(jID);
   auto rho = block->getData<field::GhostLayerField<float, 1>>(rhoID);
+  auto j = block->getData<field::GhostLayerField<float, 13>>(jID);
 
+  auto &time_step = this->time_step_;
   auto &field_size_1 = this->field_size_1_;
+  auto &D = this->D_;
+  auto &field_size_2 = this->field_size_2_;
   auto &seed = this->seed_;
   auto &field_size_0 = this->field_size_0_;
-  auto &field_size_2 = this->field_size_2_;
   auto &block_offset_2 = this->block_offset_2_;
   auto &block_offset_1 = this->block_offset_1_;
-  auto &D = this->D_;
-  auto &time_step = this->time_step_;
   auto &block_offset_0 = this->block_offset_0_;
   WALBERLA_ASSERT_GREATER_EQUAL(-1, -int_c(j->nrOfGhostLayers()))
   float *RESTRICT const _data_j = j->dataAt(-1, -1, -1, 0);
@@ -474,17 +469,17 @@ void DiffusiveFluxKernelThermalized_single_precision::runOnCellInterval(const sh
   if (ci.empty())
     return;
 
-  auto j = block->getData<field::GhostLayerField<float, 13>>(jID);
   auto rho = block->getData<field::GhostLayerField<float, 1>>(rhoID);
+  auto j = block->getData<field::GhostLayerField<float, 13>>(jID);
 
+  auto &time_step = this->time_step_;
   auto &field_size_1 = this->field_size_1_;
+  auto &D = this->D_;
+  auto &field_size_2 = this->field_size_2_;
   auto &seed = this->seed_;
   auto &field_size_0 = this->field_size_0_;
-  auto &field_size_2 = this->field_size_2_;
   auto &block_offset_2 = this->block_offset_2_;
   auto &block_offset_1 = this->block_offset_1_;
-  auto &D = this->D_;
-  auto &time_step = this->time_step_;
   auto &block_offset_0 = this->block_offset_0_;
   WALBERLA_ASSERT_GREATER_EQUAL(ci.xMin() - 1, -int_c(j->nrOfGhostLayers()))
   WALBERLA_ASSERT_GREATER_EQUAL(ci.yMin() - 1, -int_c(j->nrOfGhostLayers()))
@@ -515,8 +510,4 @@ void DiffusiveFluxKernelThermalized_single_precision::runOnCellInterval(const sh
 
 #if (defined WALBERLA_CXX_COMPILER_IS_GNU) || (defined WALBERLA_CXX_COMPILER_IS_CLANG)
 #pragma GCC diagnostic pop
-#endif
-
-#if (defined WALBERLA_CXX_COMPILER_IS_INTEL)
-#pragma warning pop
 #endif

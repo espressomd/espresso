@@ -19,12 +19,13 @@
 
 // kernel generated with pystencils v1.4+1.ge851f4e, lbmpy v1.4+1.ge9efe34,
 // sympy v1.12.1, lbmpy_walberla/pystencils_walberla from waLBerla commit
-// 007e77e077ad9d22b5eed6f3d3118240993e553c
+// 244dc11fb9b78b866c81c41033eb4a94fce98515
 
 #pragma once
 #include "walberla/core/DataTypes.h"
 #include "walberla/core/logging/Logging.h"
 
+#include "walberla/blockforest/BlockDataHandling.h"
 #include "walberla/blockforest/StructuredBlockForest.h"
 #include "walberla/core/debug/Debug.h"
 #include "walberla/domain_decomposition/BlockDataID.h"
@@ -123,6 +124,14 @@ public:
     std::vector<GpuIndexVector> gpuVectors_;
   };
 
+  class IndexVectorsHandling
+      : public blockforest::AlwaysInitializeBlockDataHandling<IndexVectors> {
+  public:
+    IndexVectors *initialize(IBlock *const /*block*/) override {
+      return new IndexVectors();
+    }
+  };
+
   Dirichlet_single_precision_CUDA(
       const std::shared_ptr<StructuredBlockForest> &blocks,
       BlockDataID fieldID_,
@@ -130,11 +139,9 @@ public:
                           const shared_ptr<StructuredBlockForest> &, IBlock &)>
           &dirichletCallback)
       : elementInitaliser(dirichletCallback), fieldID(fieldID_) {
-    auto createIdxVector = [](IBlock *const, StructuredBlockStorage *const) {
-      return new IndexVectors();
-    };
-    indexVectorID = blocks->addStructuredBlockData<IndexVectors>(
-        createIdxVector, "IndexField_Dirichlet_single_precision_CUDA");
+    indexVectorID =
+        blocks->addBlockData(std::make_shared<IndexVectorsHandling>(),
+                             "IndexField_Dirichlet_single_precision_CUDA");
   }
 
   void run(IBlock *block, gpuStream_t stream = nullptr);
