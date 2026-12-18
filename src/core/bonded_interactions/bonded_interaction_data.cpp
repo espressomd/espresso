@@ -25,6 +25,8 @@
 #include "thermalized_bond.hpp"
 
 #include <algorithm>
+#include <cassert>
+#include <cstddef>
 #include <numeric>
 #include <ranges>
 #include <variant>
@@ -48,6 +50,11 @@ double BondedInteractionsMap::maximal_cutoff() const {
 }
 
 void BondedInteractionsMap::on_ia_change() {
+  m_params_by_key.assign(static_cast<std::size_t>(next_key), nullptr);
+  for (auto const &[key, bond] : m_params) {
+    assert(key >= 0 and key < next_key);
+    m_params_by_key[static_cast<std::size_t>(key)] = bond.get();
+  }
   n_thermalized_bonds = 0;
 #ifdef ESPRESSO_BOND_CONSTRAINT
   n_rigid_bonds = 0;

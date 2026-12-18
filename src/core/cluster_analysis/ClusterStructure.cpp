@@ -17,10 +17,12 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "ClusterStructure.hpp"
+#include "system/System.hpp"
 
 #include "BoxGeometry.hpp"
 #include "Cluster.hpp"
 #include "PartCfg.hpp"
+#include "bonds.hpp"
 #include "errorhandling.hpp"
 #include "particle_node.hpp"
 
@@ -40,6 +42,17 @@ void ClusterStructure::clear() {
   m_cluster_identities.clear();
 }
 
+namespace {
+/** @brief Ids of the particles of a configuration. */
+std::vector<int> particle_ids(PartCfg &partCfg) {
+  std::vector<int> pids;
+  for (auto const &p : partCfg) {
+    pids.push_back(p.id());
+  }
+  return pids;
+}
+} // namespace
+
 // Analyze the cluster structure of the given particles
 void ClusterStructure::run_for_all_pairs() {
   // clear data structs
@@ -49,6 +62,9 @@ void ClusterStructure::run_for_all_pairs() {
   auto const box_geo_handle = get_box_geo();
   auto const &box_geo = *box_geo_handle;
   PartCfg partCfg{box_geo};
+  if (m_pair_criterion) { // a missing criterion is reported by add_pair()
+    m_pair_criterion->prepare(particle_ids(partCfg));
+  }
   Utils::for_each_pair(partCfg, [this](Particle const &p1, Particle const &p2) {
     this->add_pair(p1, p2);
   });
@@ -60,10 +76,13 @@ void ClusterStructure::run_for_bonded_particles() {
   auto const box_geo_handle = get_box_geo();
   auto const &box_geo = *box_geo_handle;
   PartCfg partCfg{box_geo};
+  // the bonds reside on the ranks of the particles: fetch them at once
+  prefetch_owned_bonds(particle_ids(partCfg));
   for (const auto &p : partCfg) {
-    for (auto const bond : p.bonds()) {
-      if (bond.partner_ids().size() == 1) {
-        add_pair(p, get_particle_data(bond.partner_ids()[0]));
+    // owned bonds: every pair bond is added once
+    for (auto const &[bond_id, ids] : get_owned_bonds(p.id())) {
+      if (ids.size() == 2u) {
+        add_pair(p, get_particle_data(ids[1]));
       }
     }
   }

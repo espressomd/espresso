@@ -55,10 +55,7 @@ inline auto get_real_particle(boost::mpi::communicator const &comm, int p_id,
   if (p_id < 0) {
     throw std::domain_error("Invalid particle id: " + std::to_string(p_id));
   }
-  auto ptr = cell_structure.get_local_particle(p_id);
-  if (ptr != nullptr and ptr->is_ghost()) {
-    ptr = nullptr;
-  }
+  auto ptr = cell_structure.get_non_ghost_particle(p_id);
   auto const n_found = boost::mpi::all_reduce(
       comm, static_cast<int>(ptr != nullptr), std::plus<>());
   if (n_found == 0) {
@@ -158,6 +155,7 @@ class ParticleHandle : public AutoParameters<ParticleHandle> {
   template <class F> void set_particle_property(F const &fun) const;
 
   void set_exclusions(Variant const &value);
+  void delete_owned_bonds() const;
   std::size_t setup_hidden_args(VariantMap const &params);
 
 public:

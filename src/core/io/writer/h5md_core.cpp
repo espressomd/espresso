@@ -27,6 +27,7 @@
 
 #include "BoxGeometry.hpp"
 #include "Particle.hpp"
+#include "bond_queries.hpp"
 #include "lees_edwards/LeesEdwardsBC.hpp"
 
 #include <config/version.hpp>
@@ -53,6 +54,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -565,7 +567,7 @@ static void write_le_normal(LeesEdwardsBC const &lebc,
 }
 
 void File::write(const ParticleRange &particles, double time, int step,
-                 BoxGeometry const &box_geo) {
+                 BoxGeometry const &box_geo, BondTable const &bond_table) {
   auto &datasets = m_datasets;
   if (m_fields & H5MD_OUT_BOX_L) {
     write_box(box_geo, datasets.at("/particles/atoms/box/edges/value"));
@@ -653,22 +655,31 @@ void File::write(const ParticleRange &particles, double time, int step,
                                   detail::make_serializer(&Particle::q));
   }
   if (m_fields & H5MD_OUT_BONDS) {
-    write_connectivity(particles);
+    write_connectivity(particles, bond_table);
   }
 }
 
-void File::write_connectivity(const ParticleRange &particles) {
-  MultiArray3i bond(boost::extents[0][0][0]);
+void File::write_connectivity(const ParticleRange &particles,
+                              BondTable const &bond_table) {
+  // Owned bonds only, so that every pair-bond edge is written once.
+  std::vector<std::array<int, 2>> pairs;
   for (auto const &p : particles) {
-    auto nbonds_local = static_cast<decltype(bond)::index>(bond.shape()[1]);
-    for (auto const b : p.bonds()) {
-      auto const &partner_ids = b.partner_ids();
+    for (auto const b : bond_table.owned(p.id())) {
+      auto const partner_ids = b.partner_ids();
       if (partner_ids.size() == 1u) {
-        bond.resize(boost::extents[1][nbonds_local + 1][2]);
-        bond[0][nbonds_local][0] = p.id();
-        bond[0][nbonds_local][1] = partner_ids[0];
-        nbonds_local++;
+        pairs.push_back({p.id(), partner_ids[0]});
       }
+    }
+  }
+  MultiArray3i bond(boost::extents[0][0][0]);
+  if (not pairs.empty()) {
+    using index = MultiArray3i::index;
+    auto const n_pairs = static_cast<index>(pairs.size());
+    bond.resize(boost::extents[1][n_pairs][2]);
+    for (index i = 0; i < n_pairs; ++i) {
+      auto const &pair = pairs[static_cast<std::size_t>(i)];
+      bond[0][i][0] = pair[0];
+      bond[0][i][1] = pair[1];
     }
   }
 

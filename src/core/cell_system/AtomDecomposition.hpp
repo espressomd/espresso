@@ -71,7 +71,8 @@ public:
   AtomDecomposition(BoxGeometry const &m_box);
   AtomDecomposition(boost::mpi::communicator comm, BoxGeometry const &box_geo);
 
-  void resort(bool global_flag, std::vector<ParticleChange> &diff) override;
+  void resort(bool global_flag, std::vector<ParticleChange> &diff,
+              ParticleMigration &migration) override;
 
   GhostComm::HaloPlan const *halo_plan() const override { return &m_halo_plan; }
 

@@ -115,7 +115,8 @@ public:
     return position_to_cell(p.pos());
   }
 
-  void resort(bool global, std::vector<ParticleChange> &diff) override;
+  void resort(bool global, std::vector<ParticleChange> &diff,
+              ParticleMigration &migration) override;
   Utils::Vector3d max_cutoff() const override;
   Utils::Vector3d max_range() const override;
 
@@ -185,9 +186,11 @@ private:
    *
    * @param[in] pl Particle on the move
    * @param[out] modified_cells Cells that got touched.
+   * @param migration Data that follows the particles to the neighbors.
    */
   void exchange_neighbors(ParticleList &pl,
-                          std::vector<ParticleChange> &modified_cells);
+                          std::vector<ParticleChange> &modified_cells,
+                          ParticleMigration &migration);
 
   /**
    * @brief Fold the particle positions and move the particles into their
@@ -236,7 +239,7 @@ private:
   /** @brief Build a direct-neighbor @ref GhostComm::HaloPlan.
    *
    *  Every one of the up-to-26 stencil neighbors is addressed as an explicit
-   *  peer (no axis-by-axis relay). The result is cached in @ref m_halo_plan.
+   *  peer (no axis-by-axis relay). The result is cached in @c m_halo_plan.
    */
   GhostComm::HaloPlan make_halo_plan();
 

@@ -22,6 +22,8 @@
 #include "Particle.hpp"
 #include "particle_node.hpp"
 
+#include <vector>
+
 namespace PairCriteria {
 /**
  * @brief Criterion which returns a true/false value for a pair of particles.
@@ -30,6 +32,12 @@ class PairCriterion {
 public:
   /** @brief Make a decision based on two particles */
   virtual bool decide(Particle const &p1, Particle const &p2) const = 0;
+  /**
+   * @brief Prepare for deciding on pairs among the particles @p pids,
+   * e.g. fetch the data they need at once rather than pair by pair.
+   * Head node only.
+   */
+  virtual void prepare([[maybe_unused]] std::vector<int> const &pids) const {}
   /**
    * @brief Make a decision based on particle ids.
    * This can only run on the head node outside of the integration loop.

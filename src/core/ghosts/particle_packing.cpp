@@ -31,11 +31,6 @@
 #include <utils/attributes.hpp>
 #include <utils/serialization/memcpy_archive.hpp>
 
-#include <boost/archive/binary_iarchive.hpp>
-#include <boost/archive/binary_oarchive.hpp>
-#include <boost/iostreams/device/array.hpp>
-#include <boost/iostreams/device/back_inserter.hpp>
-#include <boost/iostreams/stream.hpp>
 #include <boost/serialization/vector.hpp>
 
 #include <algorithm>
@@ -290,7 +285,6 @@ void pack_cells(CommBuf &buf, std::span<ParticleList *const> cells,
                 unsigned data_parts) {
   /* reallocate send buffer */
   buf.resize(calc_transmit_size(cells, box_geo, data_parts));
-  buf.bonds().clear();
 
   auto archiver = Utils::MemcpyOArchive{buf.make_span()};
 
@@ -309,26 +303,11 @@ void pack_cells(CommBuf &buf, std::span<ParticleList *const> cells,
       auto np = static_cast<unsigned int>(part_list->size());
       archiver << np;
     }
-  } else if (not(data_parts & GHOSTTRANS_BONDS)) {
-    for (auto part_list : cells) {
-      for (auto &p : *part_list) {
-        serialize_and_reduce(archiver, p, data_parts, ReductionPolicy::MOVE,
-                             SerializationDirection::SAVE, box_geo, &shift);
-      }
-    }
   } else {
-    /* Construct archive that pushes back to the bond buffer; only done
-     * when bonds are communicated, since the boost archive construction
-     * costs more than packing the particles of a typical message */
-    namespace io = boost::iostreams;
-    io::stream<io::back_insert_device<std::vector<char>>> os{
-        io::back_inserter(buf.bonds())};
-    boost::archive::binary_oarchive bond_archiver{os};
     for (auto part_list : cells) {
       for (auto &p : *part_list) {
         serialize_and_reduce(archiver, p, data_parts, ReductionPolicy::MOVE,
                              SerializationDirection::SAVE, box_geo, &shift);
-        bond_archiver << p.bonds();
       }
     }
   }
@@ -354,23 +333,9 @@ void unpack_cells(CommBuf &buf, std::span<ParticleList *const> cells,
                              SerializationDirection::LOAD, box_geo, nullptr);
       }
     }
-    if (data_parts & GHOSTTRANS_BONDS) {
-      namespace io = boost::iostreams;
-      io::stream<io::array_source> bond_stream(
-          io::array_source{buf.bonds().data(), buf.bonds().size()});
-      boost::archive::binary_iarchive bond_archiver(bond_stream);
-
-      for (auto part_list : cells) {
-        for (auto &p : *part_list) {
-          bond_archiver >> p.bonds();
-        }
-      }
-    }
   }
 
   assert(archiver.bytes_read() == buf.size());
-
-  buf.bonds().clear();
 }
 
 void add_forces(CommBuf &buf, std::span<ParticleList *const> cells,
@@ -441,9 +406,6 @@ void local_cell_copy(ParticleList &src, ParticleList &dst,
                            SerializationDirection::SAVE, box_geo, &shift);
       serialize_and_reduce(ar_in, p2, data_parts, ReductionPolicy::UPDATE,
                            SerializationDirection::LOAD, box_geo, nullptr);
-      if (data_parts & GHOSTTRANS_BONDS) {
-        p2.bonds() = p1.bonds();
-      }
     }
   }
 }

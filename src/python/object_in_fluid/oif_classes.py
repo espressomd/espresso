@@ -964,33 +964,32 @@ class OifCell:
         self.particle_type = particle_type
         self.origin = origin
         self.rotate = rotate
-        for inter in self.cell_type.local_force_interactions:
-            esp_inter = inter[0]
-            points = inter[1]
-            n_points = len(points)
-            if n_points == 2:
-                p0 = self.mesh.points[
-                    points[0].id]  # Getting PartPoints from id's of FixedPoints
-                p1 = self.mesh.points[points[1].id]
-                p0.part.add_bond((esp_inter, p1.part_id))
-            if n_points == 3:
-                p0 = self.mesh.points[points[0].id]
-                p1 = self.mesh.points[points[1].id]
-                p2 = self.mesh.points[points[2].id]
-                p0.part.add_bond((esp_inter, p1.part_id, p2.part_id))
-            if n_points == 4:
-                p0 = self.mesh.points[points[0].id]
-                p1 = self.mesh.points[points[1].id]
-                p2 = self.mesh.points[points[2].id]
-                p3 = self.mesh.points[points[3].id]
-                p1.part.add_bond(
-                    (esp_inter, p0.part_id, p2.part_id, p3.part_id))
+        system = self.cell_type.system
+        # collect the bonds by bonded interaction, to add them in one go
+        bonds = {}
+
+        def add(esp_inter, part_ids):
+            bonds.setdefault(id(esp_inter), (esp_inter, []))[1].append(
+                part_ids)
+
+        for esp_inter, points in self.cell_type.local_force_interactions:
+            # Getting PartPoints from id's of FixedPoints
+            part_ids = [self.mesh.points[point.id].part_id
+                        for point in points]
+            if len(part_ids) == 4:
+                # the second point is the one the bond is stored on
+                part_ids[0], part_ids[1] = part_ids[1], part_ids[0]
+            if len(part_ids) in (2, 3, 4):
+                add(esp_inter, part_ids)
 
         if (self.cell_type.kag != 0.0) or (self.cell_type.kv != 0.0):
             for triangle in self.mesh.triangles:
-                triangle.A.part.add_bond(
-                    (self.cell_type.global_force_interaction, triangle.B.part_id,
-                     triangle.C.part_id))
+                add(self.cell_type.global_force_interaction,
+                    [triangle.A.part_id, triangle.B.part_id,
+                     triangle.C.part_id])
+
+        for esp_inter, rows in bonds.values():
+            system.bonds[esp_inter].add(rows)
 
     def get_origin(self):
         """

@@ -44,8 +44,8 @@
 #include "rigid_bond.hpp"
 #include "thermalized_bond.hpp"
 
-#include "BondList.hpp"
 #include "Particle.hpp"
+#include "bond_queries.hpp"
 #include "system/Leaf.hpp"
 
 #include <utils/Vector.hpp>
@@ -54,9 +54,12 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -89,6 +92,14 @@ using Bonded_IA_Parameters =
 class BondedInteractionsMap : public System::Leaf<BondedInteractionsMap> {
   using container_type =
       std::unordered_map<int, std::shared_ptr<Bonded_IA_Parameters>>;
+
+  /**
+   * @brief Bonds of the local particles of the system this container is
+   * bound to. Cached by @ref set_bond_table(), since
+   * @ref pair_bond_exists_between() is called from pair kernels, where
+   * locking the system is too costly.
+   */
+  BondTable const *m_bond_table = nullptr;
 
 public:
   using key_type = container_type::key_type;
@@ -132,6 +143,16 @@ public:
   virtual void activate_bond(mapped_type const &ptr);
   virtual void deactivate_bond(mapped_type const &ptr);
   mapped_type const &at(key_type const &key) const { return m_params.at(key); }
+  /**
+   * @brief Parameters of a bonded interaction, for the bond kernels.
+   * Unlike @ref at(), the lookup is a plain array access, but the key
+   * must exist.
+   */
+  Bonded_IA_Parameters const &params(key_type key) const {
+    assert(key >= 0 and static_cast<std::size_t>(key) < m_params_by_key.size());
+    assert(m_params_by_key[static_cast<std::size_t>(key)] != nullptr);
+    return *m_params_by_key[static_cast<std::size_t>(key)];
+  }
   bool contains(key_type const &key) const { return m_params.contains(key); }
   bool empty() const { return m_params.empty(); }
   auto size() const { return m_params.size(); }
@@ -188,47 +209,44 @@ public:
   double maximal_cutoff() const;
 
   /**
-   * @brief Checks both particles for a specific bond, even on ghost particles.
+   * @brief Check whether a pair bond of a given type connects two particles.
    *
-   * @param p           particle to check for the bond
-   * @param p_partner   possible bond partner
-   * @tparam BondType   Bond type to check for. Must be of one of the types in
-   *                    @ref Bonded_IA_Parameters.
-   */
-  template <typename BondType>
-  bool pair_bond_exists_on(Particle const &p, Particle const &p_partner) const {
-    auto const &bonds = p.bonds();
-    return std::any_of(
-        bonds.begin(), bonds.end(),
-        [this, partner_id = p_partner.id()](BondView const &bond) {
-          auto const &bond_ptr = at(bond.bond_id());
-          return std::holds_alternative<BondType>(*bond_ptr.get()) and
-                 (bond.partner_ids()[0] == partner_id);
-        });
-  }
-
-  /**
-   * @brief Checks both particles for a specific bond, even on ghost particles.
+   * The bonds are read from the particle that is not a ghost.
    *
-   * @param p1     particle on which the bond may be stored
-   * @param p2     particle on which the bond may be stored
-   * @tparam BondType Bond type to check for.
+   * @param p1     first particle
+   * @param p2     second particle
+   * @tparam BondType Bond type to check for. Must be of one of the types in
+   *                  @ref Bonded_IA_Parameters.
    */
   template <typename BondType>
   bool pair_bond_exists_between(Particle const &p1, Particle const &p2) const {
-    if (&p1 == &p2)
-      return false;
+    if constexpr (std::is_same_v<BondType, ThermalizedBond>) {
+      // skip the bond table lookup when no such bond can exist; the
+      // counter is negative while it is being recomputed
+      if (n_thermalized_bonds == 0) {
+        return false;
+      }
+    }
+    assert(m_bond_table);
+    return ::pair_bond_exists(*m_bond_table, p1, p2, [this](int bond_id) {
+      return std::holds_alternative<BondType>(params(bond_id));
+    });
+  }
 
-    // Check if particles have bonds and search for the bond of interest.
-    // Could be saved on either particle, so we need to check both.
-    return pair_bond_exists_on<BondType>(p1, p2) or
-           pair_bond_exists_on<BondType>(p2, p1);
+  /**
+   * @brief Set the bonds queried by @ref pair_bond_exists_between.
+   * Must be called when attaching the container to a system.
+   */
+  void set_bond_table(BondTable const *bond_table) {
+    m_bond_table = bond_table;
   }
 
   void on_ia_change();
 
 private:
   container_type m_params = {};
+  /** @brief Parameters indexed by key, see @ref params(). */
+  std::vector<Bonded_IA_Parameters const *> m_params_by_key;
   key_type next_key = static_cast<key_type>(0);
   int n_thermalized_bonds = 0;
 #ifdef ESPRESSO_BOND_CONSTRAINT

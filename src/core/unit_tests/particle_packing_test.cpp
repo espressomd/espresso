@@ -95,10 +95,6 @@ BOOST_AUTO_TEST_CASE(transmit_size) {
   BoxGeometry box;
   auto const pos_size = sizeof(Utils::Vector3d) + sizeof(Utils::Vector3i);
   BOOST_CHECK_EQUAL(calc_transmit_size(box, GHOSTTRANS_POSITION), pos_size);
-  // bonds go to a separate buffer
-  BOOST_CHECK_EQUAL(
-      calc_transmit_size(box, GHOSTTRANS_POSITION | GHOSTTRANS_BONDS),
-      pos_size);
   BOOST_CHECK_EQUAL(
       calc_transmit_size(box, GHOSTTRANS_POSITION | GHOSTTRANS_MOMENTUM),
       calc_transmit_size(box, GHOSTTRANS_POSITION) +
@@ -126,13 +122,17 @@ BOOST_AUTO_TEST_CASE(flat_position_packer_matches_generic_serializer) {
   auto const flat = f.pack(GHOSTTRANS_POSITION);
   BOOST_REQUIRE_EQUAL(flat.size(),
                       6u * calc_transmit_size(f.box, GHOSTTRANS_POSITION));
-  // GHOSTTRANS_BONDS adds no bytes to the particle buffer, but takes the
-  // generic path
-  auto const generic = f.pack(GHOSTTRANS_POSITION | GHOSTTRANS_BONDS);
-  BOOST_TEST(flat == generic, boost::test_tools::per_element());
   auto const record = calc_transmit_size(f.box, GHOSTTRANS_POSITION);
   BOOST_TEST(Fixture::position_blocks(flat, record) == flat,
              boost::test_tools::per_element());
+  {
+    // any additional data part takes the generic path
+    auto const parts = GHOSTTRANS_POSITION | GHOSTTRANS_MOMENTUM;
+    auto const generic = f.pack(parts);
+    BOOST_TEST(Fixture::position_blocks(
+                   generic, calc_transmit_size(f.box, parts)) == flat,
+               boost::test_tools::per_element());
+  }
 #ifdef ESPRESSO_ROTATION
   {
     auto const parts = GHOSTTRANS_POSITION | GHOSTTRANS_QUAT;

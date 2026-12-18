@@ -142,8 +142,8 @@ GhostComm::HaloPlan HybridDecomposition::make_halo_plan() {
   return plan;
 }
 
-void HybridDecomposition::resort(bool global,
-                                 std::vector<ParticleChange> &diff) {
+void HybridDecomposition::resort(bool global, std::vector<ParticleChange> &diff,
+                                 ParticleMigration &migration) {
   ParticleList displaced_parts;
 
   /* Check for n_square type particles in regular decomposition */
@@ -202,8 +202,8 @@ void HybridDecomposition::resort(bool global,
   }
 
   /* now resort into correct cells within the respective decompositions */
-  m_regular_decomposition.resort(global, diff);
-  m_n_square.resort(global, diff);
+  m_regular_decomposition.resort(global, diff, migration);
+  m_n_square.resort(global, diff, migration);
 
   GhostComm::halo_exchange(
       m_halo_plan, m_box, GHOSTTRANS_PARTNUM,

@@ -152,6 +152,10 @@ class ParticleSlice : public AutoParameters<ParticleSlice> {
     return ptr;
   }
 
+  /** @brief Per selected particle, the bonds it owns, on the head node.
+   *  Must be called on all ranks. */
+  Variant get_particles_bonds() const;
+
 public:
   ParticleSlice() {
     add_parameters({

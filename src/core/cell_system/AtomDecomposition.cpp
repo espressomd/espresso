@@ -30,6 +30,7 @@
 #include <utils/Vector.hpp>
 
 #include <boost/mpi/collectives/all_to_all.hpp>
+#include <boost/serialization/vector.hpp>
 
 #include <cassert>
 #include <cstddef>
@@ -104,7 +105,8 @@ void AtomDecomposition::mark_cells() {
 }
 
 void AtomDecomposition::resort(bool global_flag,
-                               std::vector<ParticleChange> &diff) {
+                               std::vector<ParticleChange> &diff,
+                               ParticleMigration &migration) {
   for (auto &p : local().particles()) {
     m_box.fold_position(p.pos(), p.image_box());
 
@@ -116,29 +118,38 @@ void AtomDecomposition::resort(bool global_flag,
     return;
   }
 
-  /* Sort displaced particles by the node they belong to. */
-  std::vector<std::vector<Particle>> send_buf(m_comm.size());
+  /* Sort displaced particles by the node they belong to. The migration
+   * data of the particles, e.g. their bonds, travels in the same message. */
+  using Message = MigrationMessage<std::vector<Particle>>;
+  std::vector<Message> send_buf(m_comm.size());
   for (auto it = local().particles().begin();
        it != local().particles().end();) {
     auto const target_node = id_to_rank(it->id());
     if (target_node != m_comm.rank()) {
       diff.emplace_back(RemovedParticle{it->id()});
-      send_buf.at(target_node).emplace_back(std::move(*it));
+      send_buf.at(target_node).particles.emplace_back(std::move(*it));
       it = local().particles().erase(it);
     } else {
       ++it;
     }
   }
 
+  for (auto &message : send_buf) {
+    pack_migration(migration, message.particles, message.data);
+  }
+
   /* Exchange particles */
-  std::vector<std::vector<Particle>> recv_buf(m_comm.size());
+  std::vector<Message> recv_buf(m_comm.size());
   boost::mpi::all_to_all(m_comm, send_buf, recv_buf);
+  for (auto const &message : recv_buf) {
+    unpack_migration(migration, message.particles, message.data);
+  }
 
   diff.emplace_back(ModifiedList{local().particles()});
 
   /* Add new particles belonging to this node */
-  for (auto &parts : recv_buf) {
-    for (auto &p : parts) {
+  for (auto &message : recv_buf) {
+    for (auto &p : message.particles) {
       local().particles().insert(std::move(p));
     }
   }
