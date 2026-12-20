@@ -205,6 +205,46 @@ class ELCTestCPU(ELCTest, ut.TestCase):
                     np.testing.assert_allclose(
                         np.copy(p2.f), ref_f2, rtol=1e-3, atol=1e-6)
 
+    def test_dielectric_contrast_repeated_evaluation(self):
+        """
+        Forces and energies with a dielectric contrast must not depend on
+        earlier evaluations: the image charge assignment must start from
+        a clean mesh every time.
+        """
+        system = self.system
+        system.box_l = [10., 10., 12.]
+        rng = np.random.default_rng(seed=42)
+        n_part = 20
+        pos = rng.uniform([0., 0., 0.1], [10., 10., 9.9], (n_part, 3))
+        # place charges in the image layers next to both walls
+        pos[:4, 2] = [0.2, 0.4, 9.6, 9.8]
+        partcls = system.part.add(pos=pos, q=np.tile([1., -1.], n_part // 2))
+
+        for kwargs in ({"delta_mid_top": -0.5, "delta_mid_bot": -0.5},
+                       {"delta_mid_top": -1., "delta_mid_bot": -1.,
+                        "const_pot": True, "pot_diff": 1.}):
+            with self.subTest(**kwargs):
+                p3m = espressomd.electrostatics.P3M(
+                    prefactor=1., mesh=[32, 32, 32], cao=6, r_cut=1.5,
+                    alpha=2.5, accuracy=1e-5, tune=False, **self.p3m_params)
+                elc = espressomd.electrostatics.ELC(
+                    actor=p3m, gap_size=2., maxPWerror=1e-5, **kwargs)
+                system.electrostatics.solver = elc
+                ref_forces = None
+                ref_energy = None
+                for _ in range(3):
+                    system.integrator.run(0, recalc_forces=True)
+                    forces = np.copy(partcls.f)
+                    energy = system.analysis.energy()["coulomb"]
+                    if ref_forces is None:
+                        ref_forces = forces
+                        ref_energy = energy
+                    np.testing.assert_allclose(
+                        forces, ref_forces, rtol=0., atol=1e-10)
+                    np.testing.assert_allclose(
+                        energy, ref_energy, rtol=0., atol=1e-10)
+                system.electrostatics.clear()
+
     def test_elc_p3m_madelung(self):
         system = self.system
 
