@@ -447,6 +447,30 @@ class VoxelMaskConstraint(ut.TestCase):
         self.system.integrator.run(0, recalc_forces=True)
         self.assertGreater(part.f[0], 1.)
 
+    def test_particle_outside_of_the_region(self):
+        # in a non-periodic direction, a particle can leave the box by more
+        # than the halo; the rank that owns it reports a runtime error that
+        # all ranks raise, instead of throwing alone
+        mask = np.zeros((16, 16, 16), dtype=bool)
+        mask[15, :, :] = True
+        self.system.periodicity = [False, True, True]
+        constraint = self.system.constraints.add(
+            shape=self.make_shape(mask), particle_type=1, penetrable=False)
+        self.system.part.add(pos=[13., 8., 8.], type=0)
+        part = self.system.part.add(pos=[-5., 8., 8.], type=0)
+        message = "position outside the local region"
+        with self.assertRaisesRegex(Exception, message):
+            self.system.integrator.run(0, recalc_forces=True)
+        with self.assertRaisesRegex(Exception, message):
+            self.system.analysis.energy()
+        with self.assertRaisesRegex(Exception, message):
+            constraint.min_dist()
+        # the ranks are still in step
+        part.remove()
+        self.system.integrator.run(0, recalc_forces=True)
+        self.assertEqual(self.system.analysis.energy()["non_bonded"], 0.)
+        self.assertEqual(constraint.min_dist(), 2.)
+
     def test_periodicity_change(self):
         mask = np.zeros((16, 16, 16), dtype=bool)
         mask[15, :, :] = True

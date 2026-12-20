@@ -79,8 +79,13 @@ public:
     if (name == "min_dist") {
       auto const system = m_system.lock();
       assert(system);
-      return shape_based_constraint()->min_dist(
-          *system->box_geo, system->cell_structure->local_particles());
+      // collective: a rank that cannot compute a distance throws
+      auto min_dist = 0.;
+      context()->parallel_try_catch([&]() {
+        min_dist = shape_based_constraint()->min_dist(
+            *system->box_geo, system->cell_structure->local_particles());
+      });
+      return min_dist;
     }
     if (name == "total_normal_force") {
       return shape_based_constraint()->total_normal_force();
