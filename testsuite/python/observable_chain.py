@@ -244,6 +244,16 @@ class ObservableTests(ut.TestCase):
             with self.assertRaises(RuntimeError):
                 espressomd.observables.CosPersistenceAngles(ids=np.arange(i))
 
+    def test_nonexistent_id_is_rejected(self):
+        nonexistent = 99
+        self.assertNotIn(nonexistent, list(range(self.n_parts)))
+        obs = espressomd.observables.ParticleDistances(
+            ids=[0, 1, 2, nonexistent])
+        with self.assertRaisesRegex(RuntimeError, f"Particle with id {nonexistent} does not exist"):
+            obs.calculate()
+        obs = espressomd.observables.ParticleDistances(ids=[0, 1, 2])
+        np.testing.assert_array_equal(obs.calculate().shape, (2,))
+
 
 if __name__ == "__main__":
     ut.main()
