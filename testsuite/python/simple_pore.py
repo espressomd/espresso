@@ -17,6 +17,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import itertools
 import unittest as ut
 import unittest_decorators as utx
 import numpy as np
@@ -114,7 +115,7 @@ class SimplePoreConstraint(ut.TestCase):
 
         # scan wall section
         for r in np.linspace(2.01, 3.01, 21) + shape.radius:
-            for ref_dist in np.linspace(-2.0, 2.0, 21):
+            for ref_dist in np.append(np.linspace(-2.0, 2.0, 21), -0.05):
                 for sgn in [+1, -1]:
                     z = ref_dist + shape.length / 2.
                     for phi in np.linspace(0., twopi, 31):
@@ -129,11 +130,11 @@ class SimplePoreConstraint(ut.TestCase):
                         if np.abs(ref_dist) > 1e-4:
                             self.assertEqual(is_inside, ref_dist < 0.)
 
-        # scan torus section
-        for phi in np.linspace(0., twopi, 21):
+        # scan torus section at both pore mouths
+        for phi, sgn in itertools.product(np.linspace(0., twopi, 21), [1, -1]):
             r = shape.radius + shape.smoothing_radius
             z = shape.length / 2. - shape.smoothing_radius
-            origin = np.array(calc_cartesian_coord(shape, (r, phi, z)))
+            origin = np.array(calc_cartesian_coord(shape, (r, phi, sgn * z)))
             for rho in np.linspace(0.01, 2.01, 21) * shape.smoothing_radius:
                 ref_dist = rho - shape.smoothing_radius
                 for theta in np.linspace(np.pi / 2. + 0.01, np.pi - 0.01, 31):
@@ -141,8 +142,8 @@ class SimplePoreConstraint(ut.TestCase):
                     dz = rho * np.sin(theta)
                     rdr = ref_dist * np.cos(theta)
                     rdz = ref_dist * np.sin(theta)
-                    pos_cyl = (r + dr, phi, z + dz)
-                    normal = (r + rdr, phi, z + rdz)
+                    pos_cyl = (r + dr, phi, sgn * (z + dz))
+                    normal = (r + rdr, phi, sgn * (z + rdz))
                     pos = calc_cartesian_coord(shape, pos_cyl)
                     dist, vec = shape.calc_distance(position=pos)
                     is_inside = shape.is_inside(position=pos)
