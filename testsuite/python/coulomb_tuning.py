@@ -36,6 +36,7 @@ class CoulombCloudWallTune(ut.TestCase):
     # pairs of opposite charges gain huge velocities during the many
     # integration steps of the tuning, and particles leave their MPI domain.
     system.force_cap = 5.
+    node_grid = np.copy(system.cell_system.node_grid)
 
     def setUp(self):
         data = np.load(tests_common.data_path("coulomb_tuning_system.npz"))
@@ -45,6 +46,7 @@ class CoulombCloudWallTune(ut.TestCase):
     def tearDown(self):
         self.system.electrostatics.clear()
         self.system.part.clear()
+        self.system.cell_system.node_grid = self.node_grid
 
     def compare(self, actor):
         self.system.electrostatics.solver = actor
@@ -107,6 +109,16 @@ class CoulombCloudWallTune(ut.TestCase):
         np.testing.assert_allclose(
             np.copy(self.system.part.all().f), self.ref_forces, atol=2e-3)
         self.system.cell_system.skin = skin_before
+
+    @ut.skipIf(np.prod(node_grid) != 4, "only runs for 4 MPI ranks")
+    def test_p3m_cpu_cao_too_large_in_one_direction(self):
+        # the charge assignment fits in the local box along x and y, but not z
+        self.system.cell_system.node_grid = [1, 1, 4]
+        # low accuracy, otherwise the mesh is skipped for another reason
+        actor = espressomd.electrostatics.P3M(
+            prefactor=1., accuracy=0.1, mesh=[20, 20, 14], cao=7)
+        with self.assertRaisesRegex(RuntimeError, "failed to reach requested accuracy"):
+            self.system.electrostatics.solver = actor
 
     @utx.skipIfMissingGPU()
     def test_p3m_gpu(self):

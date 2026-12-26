@@ -131,15 +131,14 @@ double TuningAlgorithm::get_mc_time(Utils::Vector3i const &mesh, int cao,
   double r_cut_iL_min = m_r_cut_iL_min;
   double r_cut_iL_max = m_r_cut_iL_max;
 
-  /* initial checks. */
-  auto const k_cut_per_dir = (static_cast<double>(cao) / 2.) *
-                             Utils::hadamard_division(box_geo.length(), mesh);
-  auto const k_cut = std::ranges::min(k_cut_per_dir);
-  auto const min_box_l = std::ranges::min(box_geo.length());
-  auto const min_local_box_l = std::ranges::min(local_geo.length());
-  auto const k_cut_max = std::min(min_box_l, min_local_box_l) - verlet_skin;
+  /* initial checks: the charge assignment has to fit in the local box in every
+   * direction, since the mesh spacing can be anisotropic. */
+  auto const k_cut = (static_cast<double>(cao) / 2.) *
+                     Utils::hadamard_division(box_geo.length(), mesh);
+  auto const k_cut_max =
+      local_geo.length() - Utils::Vector3d::broadcast(verlet_skin);
 
-  if (cao >= std::ranges::min(mesh) or k_cut >= k_cut_max) {
+  if (cao >= std::ranges::min(mesh) or not(k_cut < k_cut_max)) {
     m_logger->log_cao_too_large(mesh[0], cao);
     return -P3M_TUNE_CAO_TOO_LARGE;
   }
