@@ -336,14 +336,14 @@ static void reduce_cabana_forces_and_torques(System::System const &system,
 #endif
 
   auto const &unique_particles = system.cell_structure->get_unique_particles();
-  auto &local_force = system.cell_structure->get_local_force();
+  auto local_force = system.cell_structure->get_local_force();
   system.cell_structure->contribute_and_reset_force_replicas();
 #ifdef ESPRESSO_ROTATION
   // when no kernel scattered into the torque buffers this pass, they are
   // all-zero and both the reduction over replicas and the per-particle
   // accumulation would only add zeros
   auto const reduce_torque = system.cell_structure->torque_replicas_dirty();
-  auto &local_torque = system.cell_structure->get_local_torque();
+  auto local_torque = system.cell_structure->get_local_torque();
   if (reduce_torque) {
     auto scatter_torque = system.cell_structure->get_scatter_torque();
     Kokkos::Experimental::contribute(local_torque, scatter_torque);
@@ -351,14 +351,14 @@ static void reduce_cabana_forces_and_torques(System::System const &system,
 #endif
 #ifdef ESPRESSO_DIPOLE_FIELD_TRACKING
   auto const reduce_dip_fld = system.cell_structure->dip_fld_replicas_dirty();
-  auto &local_dip_fld = system.cell_structure->get_local_dip_fld();
+  auto local_dip_fld = system.cell_structure->get_local_dip_fld();
   if (reduce_dip_fld) {
     auto scatter_dip_fld = system.cell_structure->get_scatter_dip_fld();
     Kokkos::Experimental::contribute(local_dip_fld, scatter_dip_fld);
   }
 #endif
 #ifdef ESPRESSO_NPT
-  auto &local_virial = system.cell_structure->get_local_virial();
+  auto local_virial = system.cell_structure->get_local_virial();
   if (system.cell_structure->virial_replicas_dirty()) {
     auto scatter_virial = system.cell_structure->get_scatter_virial();
     Kokkos::Experimental::contribute(local_virial, scatter_virial);

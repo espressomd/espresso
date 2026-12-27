@@ -56,12 +56,16 @@ static void scatter(ScatterForce &scatter_view, std::size_t n) {
   execution_space{}.fence();
 }
 
-BOOST_AUTO_TEST_CASE(contribute_and_zero_replicas) {
+/** @param in_place  Whether the destination is replica 0 of its ScatterView. */
+static void check_contribute_and_zero_replicas(bool in_place) {
   // the reduction works on blocks of 512 values, i.e. 170.67 particles
   for (std::size_t const n : {1ul, 170ul, 171ul, 512ul, 4099ul}) {
     ForceType dest("dest", n);
     ForceType reference("reference", n);
     ScatterForce scatter_dest(dest);
+    if (in_place) {
+      dest = scatter_dest.subview();
+    }
     ScatterForce scatter_reference(reference);
     auto const replicas = kokkos_scatter_view_replicas(scatter_dest);
 #ifdef KOKKOS_ENABLE_OPENMP
@@ -76,7 +80,9 @@ BOOST_AUTO_TEST_CASE(contribute_and_zero_replicas) {
       kokkos_contribute_and_zero_replicas(dest, scatter_dest);
       Kokkos::Experimental::contribute(reference, scatter_reference);
       BOOST_REQUIRE(std::ranges::all_of(
-          replicas, [](double const value) { return value == 0.; }));
+          replicas.subspan(in_place ? std::min(dest.size(), replicas.size())
+                                    : 0u),
+          [](double const value) { return value == 0.; }));
       for (std::size_t i = 0u; i < n; ++i) {
         for (int d = 0; d < 3; ++d) {
           BOOST_REQUIRE_EQUAL(dest(i, d), reference(i, d));
@@ -84,6 +90,11 @@ BOOST_AUTO_TEST_CASE(contribute_and_zero_replicas) {
       }
     }
   }
+}
+
+BOOST_AUTO_TEST_CASE(contribute_and_zero_replicas) {
+  check_contribute_and_zero_replicas(false);
+  check_contribute_and_zero_replicas(true);
 }
 
 BOOST_AUTO_TEST_CASE(reduce_and_zero_replicas_partition_overwrite) {
