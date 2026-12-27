@@ -36,10 +36,13 @@
 #include "caliper_utils.hpp"
 #endif
 
+#include <algorithm>
+#include <cstddef>
 #include <functional>
 #include <iterator>
 #include <span>
 #include <utility>
+#include <vector>
 
 ESPRESSO_ATTR_ALWAYS_INLINE inline void
 commit_particle(Particle const &p, auto const index,
@@ -83,15 +86,139 @@ commit_particle(Particle const &p, auto const index,
 #endif
 }
 
+/**
+ * @brief Pair partner candidates of the particles of one cell: the particles
+ * of its red neighbor cells, in neighbor order.
+ *
+ * The inter-cell loop of @ref link_cell_kokkos visits every candidate once
+ * per particle of the cell. The candidates are spread over several cells and
+ * a @ref Particle spans many cache lines, so the loop copies the data it
+ * needs into contiguous arrays once per cell and works on those.
+ *
+ * The arrays only grow; @ref size is the number of valid entries.
+ */
+class NeighborCandidates {
+  std::size_t m_size = 0u;
+  /** Scratch space of @ref within. */
+  std::vector<unsigned> m_selected;
+
+  void ensure_capacity(std::size_t const n) {
+    if (particle.size() < n) {
+      for (auto *v : {&x, &y, &z, &dist2}) {
+        v->resize(n);
+      }
+      particle.resize(n);
+      m_selected.resize(n);
+    }
+  }
+
+public:
+  /** @name Per-candidate data */
+  /**@{*/
+  std::vector<double> x, y, z;
+  std::vector<Particle const *> particle;
+  /** Squared distance to the position last passed to @ref calc_dist2. */
+  std::vector<double> dist2;
+  /**@}*/
+
+  auto size() const { return m_size; }
+
+  /**
+   * @brief Collect the candidates of @p cell.
+   * Particles with an id above @p max_id are left out.
+   */
+  void gather(Cell &cell, int const max_id) {
+    std::size_t n_neighbor_particles = 0u;
+    for (auto const *neighbor : cell.neighbors().red()) {
+      n_neighbor_particles += neighbor->particles().size();
+    }
+    ensure_capacity(n_neighbor_particles);
+    m_size = 0u;
+    for (auto const *neighbor : cell.neighbors().red()) {
+      for (auto const &p : neighbor->particles()) {
+        if (p.id() > max_id) {
+          continue;
+        }
+        x[m_size] = p.pos()[0];
+        y[m_size] = p.pos()[1];
+        z[m_size] = p.pos()[2];
+        particle[m_size] = &p;
+        ++m_size;
+      }
+    }
+  }
+
+  /**
+   * @brief Edge lengths of the bounding box of the candidates and of
+   * @p cell_particles, which must not be empty.
+   */
+  Utils::Vector3d extent_with(auto const &cell_particles) const {
+    auto lower = cell_particles.begin()->pos();
+    auto upper = lower;
+    auto const extend = [&lower, &upper](Utils::Vector3d const &pos) {
+      for (auto c = 0u; c < 3u; ++c) {
+        lower[c] = std::min(lower[c], pos[c]);
+        upper[c] = std::max(upper[c], pos[c]);
+      }
+    };
+    for (auto const &p : cell_particles) {
+      extend(p.pos());
+    }
+    for (std::size_t t = 0u; t < size(); ++t) {
+      extend({x[t], y[t], z[t]});
+    }
+    return upper - lower;
+  }
+
+  /**
+   * @brief Set @ref dist2 to the squared distances from @p pos, without
+   * minimum-image fold. The loop has no function call and vectorizes.
+   * @p pos is a copy, so that the writes to @ref dist2 cannot change it.
+   */
+  void calc_dist2(Utils::Vector3d const pos) {
+    for (std::size_t t = 0u; t < size(); ++t) {
+      dist2[t] = (pos - Utils::Vector3d{x[t], y[t], z[t]}).norm2();
+    }
+  }
+
+  /**
+   * @brief Set @ref dist2 to the squared distances from @p pos, calculated
+   * by @p dist2_of for each candidate.
+   */
+  void calc_dist2(Utils::Vector3d const &pos, auto const &dist2_of) {
+    for (std::size_t t = 0u; t < size(); ++t) {
+      dist2[t] = dist2_of(pos, Utils::Vector3d{x[t], y[t], z[t]});
+    }
+  }
+
+  /**
+   * @brief Candidates with a squared distance of at most @p max_dist2, in
+   * ascending order.
+   *
+   * Most candidates are out of range (about 6 in 7 in a dense liquid), and
+   * which ones is not predictable. The loop therefore has no branch: it
+   * writes every candidate to the output and only advances the output
+   * position past the ones in range.
+   */
+  std::span<unsigned const> within(double const max_dist2) {
+    std::size_t n_selected = 0u;
+    for (auto t = 0u; t < size(); ++t) {
+      m_selected[n_selected] = t;
+      n_selected += static_cast<std::size_t>(dist2[t] <= max_dist2);
+    }
+    return {m_selected.data(), n_selected};
+  }
+};
+
 ESPRESSO_ATTR_ALWAYS_INLINE inline void link_cell_kokkos(
     std::span<Cell *const> cells, BoxGeometry const &box_geo,
     auto const &verlet_criterion,
     Kokkos::View<int *, Kokkos::DefaultHostExecutionSpace> const &id_to_index,
     int const max_id, auto const &intra_operator, auto const &inter_operator) {
 
-  // implementation detail: max_id refers to the max local particle id,
-  // but ghost particles from other ranks may have larger particle ids;
-  // -1 is used as a sentinel value for particle ids from other threads
+  // implementation detail: max_id is the largest id among local and ghost
+  // particles, i.e. the last valid index of id_to_index;
+  // -1 marks ids that are absent on this rank
 
   // Hoist the cuboid minimum-image parameters by value: the fold runs once
   // per candidate pair and must not chase the BoxGeometry reference for its
@@ -131,15 +258,16 @@ ESPRESSO_ATTR_ALWAYS_INLINE inline void link_cell_kokkos(
     }
   };
 
-  auto inter_kernel = [&cells, minimum_image_dist2, &verlet_criterion,
-                       &id_to_index, &inter_operator, max_id](const int i) {
-    auto &local_particles = cells[i]->particles();
-    for (auto const &p1 : local_particles) {
+  // Pairs of the particles of a cell with the particles of its red neighbor
+  // cells, one pair at a time.
+  auto const inter_direct = [minimum_image_dist2, &verlet_criterion,
+                             &id_to_index, &inter_operator,
+                             max_id](Cell &cell) {
+    for (auto const &p1 : cell.particles()) {
       if (p1.id() <= max_id) {
         auto const ii = id_to_index(p1.id());
         if (ii >= 0) {
-          // pairs with neighboring cells
-          for (auto &neighbor : cells[i]->neighbors().red()) {
+          for (auto &neighbor : cell.neighbors().red()) {
             for (auto const &p2 : neighbor->particles()) {
               if (p2.id() <= max_id) {
                 if (verlet_criterion(p1, p2,
@@ -154,6 +282,61 @@ ESPRESSO_ATTR_ALWAYS_INLINE inline void link_cell_kokkos(
           }
         }
       }
+    }
+  };
+
+  // The same pairs in the same order with the same squared distances, from
+  // candidates gathered once per cell. For each particle of the cell, it
+  // calculates the distances to all candidates in one loop and applies the
+  // Verlet criterion to the candidates within the global (cutoff + skin)
+  // bound. The cell must not be empty.
+  auto const inter_gathered = [minimum_image_dist2, cuboid_minimum_image,
+                               has_lees_edwards, &verlet_criterion,
+                               &id_to_index, &inter_operator,
+                               max_id](Cell &cell) {
+    auto const &local_particles = cell.particles();
+    thread_local NeighborCandidates thread_candidates;
+    auto &candidates = thread_candidates; // one thread-local lookup per cell
+    candidates.gather(cell, max_id);
+    // The plain coordinate differences are the minimum-image ones if the
+    // particles of the cell and its candidates lie close together. This is
+    // not the case for cells with neighbors across a periodic boundary.
+    bool const needs_fold =
+        has_lees_edwards or not cuboid_minimum_image.fold_is_identity(
+                                candidates.extent_with(local_particles));
+    for (auto const &p1 : local_particles) {
+      if (p1.id() > max_id) {
+        continue;
+      }
+      auto const ii = id_to_index(p1.id());
+      if (ii < 0) {
+        continue;
+      }
+      if (needs_fold) {
+        candidates.calc_dist2(p1.pos(), minimum_image_dist2);
+      } else {
+        candidates.calc_dist2(p1.pos());
+      }
+      for (auto const t : candidates.within(verlet_criterion.eff_max_cut2())) {
+        if (verlet_criterion(p1, *candidates.particle[t],
+                             candidates.dist2[t])) {
+          auto const jj = id_to_index(candidates.particle[t]->id());
+          if (jj >= 0) {
+            inter_operator(ii, jj);
+          }
+        }
+      }
+    }
+  };
+
+  auto inter_kernel = [&cells, &inter_direct, &inter_gathered](const int i) {
+    auto &cell = *cells[i];
+    // With a single particle in the cell, every candidate is visited once,
+    // so copying it first does not pay off.
+    if (cell.particles().size() < 2u) {
+      inter_direct(cell);
+    } else {
+      inter_gathered(cell);
     }
   };
 

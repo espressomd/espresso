@@ -192,6 +192,31 @@ BOOST_AUTO_TEST_CASE(cuboid_minimum_image_half_box_tie_test) {
   BOOST_CHECK_EQUAL(fold.dist2(a, b), expected);
 }
 
+BOOST_AUTO_TEST_CASE(cuboid_minimum_image_fold_is_identity_test) {
+  auto const box_l = Utils::Vector3d{2.5, 4.0, 7.25};
+  auto box = BoxGeometry{};
+  box.set_length(box_l);
+  box.set_periodic(1u, false);
+  auto const fold = box.cuboid_minimum_image();
+
+  // the extent along the non-periodic y axis does not matter
+  auto const extent =
+      Utils::Vector3d{0.44 * box_l[0u], 3. * box_l[1u], 0.44 * box_l[2u]};
+  BOOST_CHECK(fold.fold_is_identity(extent));
+  auto const a = Utils::Vector3d{0.1, 0.2, 0.3};
+  auto const b = a + extent;
+  BOOST_CHECK_EQUAL(fold.dist2(a, b), (a - b).norm2());
+  BOOST_CHECK_EQUAL(fold.dist2(b, a), (b - a).norm2());
+
+  // one periodic axis with more than half a box length is enough to fold
+  for (auto const i : {0u, 2u}) {
+    auto large_extent = extent;
+    large_extent[i] = 0.51 * box_l[i];
+    BOOST_CHECK(not fold.fold_is_identity(large_extent));
+    BOOST_CHECK_LT(fold.dist2(a, a + large_extent), large_extent.norm2());
+  }
+}
+
 BOOST_AUTO_TEST_CASE(cuboid_minimum_image_batch_test) {
   auto const box_l = Utils::Vector3d{2.5, 4.0, 7.25};
   auto const pairs = make_sweep_pairs(box_l);

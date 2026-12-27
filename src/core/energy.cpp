@@ -105,7 +105,7 @@ Observable_stat const &System::calculate_energy() {
   auto const make_verlet_criterion = [&] {
     return VerletCriterion<>{*this,
                              cell_structure->get_verlet_skin(),
-                             get_interaction_range(),
+                             maximal_cutoff(),
                              coulomb.cutoff(),
                              dipoles.cutoff(),
                              inactive_cutoff};

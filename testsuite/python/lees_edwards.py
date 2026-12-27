@@ -938,11 +938,14 @@ class LeesEdwards(ut.TestCase):
         """
         Simulate LJ particles coming into contact under linear shear and verify forces.
         This is to make sure that no pairs get lost or are outdated
-        in the short range loop.
+        in the short range loop. Each particle has a companion that moves
+        alongside it just beyond the cutoff, so that the pairs across the
+        shear boundary are also checked between groups of particles.
         """
         assert espressomd.has_features(["LENNARD_JONES"])
         shear_axis, normal_axis = axis(
             shear_direction), axis(shear_plane_normal)
+        side_axis = np.ones(3) - shear_axis - normal_axis
         system = self.system
         system.part.clear()
         system.time = 0
@@ -956,8 +959,11 @@ class LeesEdwards(ut.TestCase):
         system.non_bonded_inter[0, 0].lennard_jones.set_params(
             epsilon=1E-6, sigma=1, cutoff=cutoff, shift="auto")
         system.part.add(
-            pos=(0.1 * normal_axis, -0.8 * normal_axis),
-            v=(1.0 * shear_axis, -0.3 * shear_axis))
+            pos=(0.1 * normal_axis, -0.8 * normal_axis,
+                 0.1 * normal_axis + 1.6 * side_axis,
+                 -0.8 * normal_axis + 1.6 * side_axis),
+            v=(1.0 * shear_axis, -0.3 * shear_axis,
+               1.0 * shear_axis, -0.3 * shear_axis))
         assert np.all(system.part.all().f == 0.)
         tests_common.check_non_bonded_loop_trace(
             self, system, cutoff=cutoff + system.cell_system.skin)

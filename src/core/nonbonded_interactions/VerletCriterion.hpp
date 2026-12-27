@@ -63,7 +63,7 @@ class VerletCriterion {
   const double m_eff_dipolar_cut2 = 0.;
   const double m_collision_cut2 = 0.;
   double eff_cutoff_sqr(double x) const {
-    if (x == inactive_cutoff)
+    if (x <= 0.) // no interaction
       return inactive_cutoff;
     return Utils::sqr(x + m_skin);
   }
@@ -77,6 +77,9 @@ class VerletCriterion {
   int m_n_types;
 
 public:
+  /** All cutoffs are passed without the skin. @p max_cut must not be smaller
+   *  than any other cutoff, see @ref System::System::maximal_cutoff.
+   */
   VerletCriterion(System::System const &system, double skin, double max_cut,
                   double coulomb_cut = 0., double dipolar_cut = 0.,
                   double collision_detection_cutoff = 0.)
@@ -103,6 +106,9 @@ public:
       }
     }
   }
+
+  /** @brief Squared (cutoff + skin) bound: every pair beyond it is rejected. */
+  double eff_max_cut2() const { return m_eff_max_cut2; }
 
   bool operator()(const Particle &p1, const Particle &p2, double dist2) const {
     if (dist2 > m_eff_max_cut2)
