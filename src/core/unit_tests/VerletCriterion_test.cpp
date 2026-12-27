@@ -48,6 +48,7 @@ BOOST_AUTO_TEST_CASE(VerletCriterion_test) {
   VerletCriterion<GetMaxCutoff> criterion(system, skin, max_cut);
   VerletCriterion<GetMaxCutoff> criterion_inactive(system, skin,
                                                    inactive_cutoff);
+  VerletCriterion<GetMaxCutoff> criterion_zero(system, skin, 0.);
   VerletCriterion<GetZeroCutoff> criterion_long_range(
       system, skin, max_cut, coulomb_cut, dipolar_cut, collision_cut);
 
@@ -63,6 +64,8 @@ BOOST_AUTO_TEST_CASE(VerletCriterion_test) {
     BOOST_CHECK(!criterion_inactive(p1, p2, below));
     BOOST_CHECK(!criterion(p1, p2, above));
     BOOST_CHECK(!criterion_inactive(p1, p2, above));
+    // a cutoff of zero means no interaction, even within the skin
+    BOOST_CHECK(!criterion_zero(p1, p2, Utils::sqr(skin / 2.)));
   }
 
 #ifdef ESPRESSO_ELECTROSTATICS

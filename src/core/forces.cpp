@@ -463,7 +463,7 @@ void System::System::calculate_forces() {
   auto const make_verlet_criterion = [&] {
     return VerletCriterion<>{*this,
                              cell_structure->get_verlet_skin(),
-                             get_interaction_range(),
+                             maximal_cutoff(),
                              coulomb.cutoff(),
                              dipoles.cutoff(),
                              collision_detection_cutoff};

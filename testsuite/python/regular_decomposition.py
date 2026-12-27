@@ -466,6 +466,52 @@ class RegularDecomposition(ut.TestCase):
             np.testing.assert_allclose(f_rd_cells, f_n2, rtol=0., atol=1e-10)
         self.assertGreater(n_cases, 0)
 
+    @utx.skipIfMissingFeatures("LENNARD_JONES")
+    def test_groups_across_periodic_boundary(self):
+        """Check the forces between two groups of particles that face each
+        other across a periodic boundary, far apart inside the box, along
+        each axis and with and without Verlet lists. The second case has a
+        box length of just over two interaction ranges along that axis."""
+        system = self.system
+        # restore the global state even if an assertion fails
+        self.addCleanup(self.restore_system_state, system.min_global_cut,
+                        system.cell_system.skin, system.periodicity,
+                        system.box_l)
+        system.part.clear()
+        system.min_global_cut = 0.
+        system.periodicity = 3 * [True]
+        node_grid = np.array(system.cell_system.node_grid)
+        # box length along the axis, LJ cutoff, skin, positions of the two
+        # groups along the axis, positions within a group along another axis
+        cases = [(10., 1.5, 0.4, (0.4, 9.5), (0.1, 1.7)),
+                 (2.15, 1., 0.05, (0.49, 1.66), (0.01, 1.03))]
+        n_cases = 0
+        for case, axis in itertools.product(cases, range(3)):
+            length, lj_cut, skin, groups, members = case
+            box_l = np.full(3, 10.)
+            box_l[axis] = length
+            if np.any(box_l / node_grid < lj_cut + skin):
+                continue
+            n_cases += 1
+            system.part.clear()
+            system.non_bonded_inter.reset()
+            system.box_l = box_l
+            system.cell_system.skin = skin
+            system.non_bonded_inter[0, 0].lennard_jones.set_params(
+                epsilon=1., sigma=1., cutoff=lj_cut, shift="auto")
+            for coord, member in itertools.product(groups, members):
+                pos = np.full(3, 5.)
+                pos[axis] = coord
+                pos[(axis + 1) % 3] = member
+                system.part.add(pos=pos)
+            for use_verlet_lists in (False, True):
+                system.cell_system.set_regular_decomposition(
+                    use_verlet_lists=use_verlet_lists)
+                system.integrator.run(0, recalc_forces=True)
+                self.assertGreater(np.max(np.abs(system.part.all().f)), 1.)
+                tests_common.verify_lj_forces(system, 1e-8)
+        self.assertGreater(n_cases, 0)
+
     def test_fully_connected_boundary_periodicity_check(self):
         """Check that setting up a fully connected boundary raises an error
         when the boundary normal direction is non-periodic."""

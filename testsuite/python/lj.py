@@ -72,6 +72,27 @@ class LennardJonesTest(ut.TestCase):
         self.system.integrator.run(recalc_forces=True, steps=0)
         self.check()
 
+    def test_dd_vl_moving_particles(self):
+        """Pairs within cutoff plus skin when the Verlet list is built
+        interact once they move inside the cutoff, before the list is
+        rebuilt."""
+        system = self.system
+        system.cell_system.set_regular_decomposition(use_verlet_lists=True)
+        system.time_step = 0.001
+        rng = np.random.default_rng(seed=42)
+        v = rng.normal(size=self.pos.shape)
+        system.part.all().v = 25. * v / np.linalg.norm(v, axis=1)[:, None]
+        system.integrator.run(steps=0)
+        system.integrator.run(steps=5)
+        # no Verlet list rebuild: the particles moved less than half the skin
+        self.assertEqual(system.cell_system.get_state()["verlet_reuse"], 0.)
+        f_vl = np.copy(system.part.all().f)
+
+        system.cell_system.set_regular_decomposition(use_verlet_lists=False)
+        system.integrator.run(recalc_forces=True, steps=0)
+        np.testing.assert_allclose(
+            f_vl, np.copy(system.part.all().f), rtol=0., atol=1e-7)
+
 
 if __name__ == '__main__':
     ut.main()

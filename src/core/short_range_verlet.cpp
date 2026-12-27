@@ -42,12 +42,13 @@ void update_verlet_state(System::System const &system,
   auto const skin = cell_structure.get_verlet_skin();
   auto const coulomb_cut = system.coulomb.cutoff();
   auto const dipolar_cut = system.dipoles.cutoff();
+  auto const max_cut = system.maximal_cutoff();
   auto const pair_cutoff = system.get_interaction_range();
   auto const integ_switch = system.propagation->integ_switch;
   // When no electrostatics/dipolar/collision cutoff is active, build the
   // criterion variant that compiles those dead per-candidate branches out of
   // the build loop; otherwise the full one. pair_cutoff is the interaction
-  // range, which is also the criterion's maximum cutoff. Both
+  // range, i.e. the criterion's maximum cutoff plus the skin. Both
   // update_cabana_state instantiations live in this single TU. The criterion
   // is handed over as a factory so its O(n_types^2) cutoff table is only
   // built when the Verlet list is actually rebuilt.
@@ -57,14 +58,14 @@ void update_verlet_state(System::System const &system,
   if (short_range_only) {
     auto const make_criterion = [&] {
       return VerletCriterion<GetNonbondedCutoff, true>{
-          system, skin, pair_cutoff, coulomb_cut, dipolar_cut, collision_cut};
+          system, skin, max_cut, coulomb_cut, dipolar_cut, collision_cut};
     };
     update_cabana_state(cell_structure, make_criterion, pair_cutoff,
                         integ_switch);
   } else {
     auto const make_criterion = [&] {
       return VerletCriterion<GetNonbondedCutoff, false>{
-          system, skin, pair_cutoff, coulomb_cut, dipolar_cut, collision_cut};
+          system, skin, max_cut, coulomb_cut, dipolar_cut, collision_cut};
     };
     update_cabana_state(cell_structure, make_criterion, pair_cutoff,
                         integ_switch);
