@@ -36,6 +36,7 @@
 #include "errorhandling.hpp"
 #include "ghosts.hpp"
 #include "ghosts/HaloExchange.hpp"
+#include "ghosts/threaded_cell_loop.hpp"
 #include "integrators/Propagation.hpp"
 #include "kokkos_helpers.hpp"
 #include "lees_edwards/lees_edwards.hpp"
@@ -337,6 +338,42 @@ void CellStructure::update_bond_storage(int &pair_count, int &angle_count,
   }
 }
 
+void CellStructure::ghosts_reset_forces() {
+  auto const cells = decomposition().ghost_cells();
+  auto const reset_cell = [&cells](std::size_t const i) {
+    for (auto &p : cells[i]->particles()) {
+      p.force_and_torque() = {};
+    }
+  };
+  auto const reset_serial = [&cells, &reset_cell]() {
+    for (std::size_t i = 0u; i < cells.size(); ++i) {
+      reset_cell(i);
+    }
+  };
+  if (not GhostComm::threads_available()) {
+    reset_serial();
+    return;
+  }
+  // threaded above a few hundred ghosts: the loop touches one cold cache
+  // line per ghost. The ghosts are only counted up to that threshold, and
+  // without ghosts (one MPI rank) there is nothing to reset, so that the
+  // ghost cells are walked only once in these cases.
+  std::size_t n_ghosts = 0u;
+  for (auto const *cell : cells) {
+    n_ghosts += cell->particles().size();
+    if (n_ghosts >= GhostComm::threaded_loop_min_particles) {
+      break;
+    }
+  }
+  if (GhostComm::use_threaded_loop(n_ghosts)) {
+    kokkos_parallel_range_for("ghosts_reset_forces", std::size_t{0},
+                              cells.size(), reset_cell);
+    Kokkos::fence();
+  } else if (n_ghosts != 0u) {
+    reset_serial();
+  }
+}
+
 void CellStructure::set_index_map() {
 #ifdef ESPRESSO_CALIPER
   ESPRESSO_CALI_MARK_FUNCTION;
@@ -344,6 +381,7 @@ void CellStructure::set_index_map() {
   auto &unique_particles = m_unique_particles;
   unique_particles.clear();
   unique_particles.resize(count_local_particles());
+  m_n_local_unique_particles = unique_particles.size();
   std::unordered_set<int> registered_index{};
   using execution_space = Kokkos::DefaultHostExecutionSpace;
   int n_threads = execution_space().concurrency();
