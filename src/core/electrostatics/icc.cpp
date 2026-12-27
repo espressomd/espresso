@@ -119,7 +119,7 @@ void ICCStar::iteration() {
 
   using execution_space = Kokkos::DefaultHostExecutionSpace;
   auto const &unique_particles = cell_structure.get_unique_particles();
-  auto &local_force = cell_structure.get_local_force();
+  auto const local_force = cell_structure.get_local_force();
 
   auto global_max_rel_diff = 0.;
 

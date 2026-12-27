@@ -185,10 +185,11 @@ void DipolarDirectSum::add_long_range_forces_cpu() const {
   using ScatterForce =
       Kokkos::Experimental::ScatterView<double *[3], Kokkos::LayoutRight,
                                         memory_space>;
-  ForceView local_force("dds_force", n_local);
-  ForceView local_torque("dds_torque", n_local);
-  ScatterForce scatter_force(local_force);
-  ScatterForce scatter_torque(local_torque);
+  // each destination is replica 0 of its ScatterView: no separate allocation
+  ScatterForce scatter_force("dds_force", n_local);
+  ScatterForce scatter_torque("dds_torque", n_local);
+  ForceView local_force = scatter_force.subview();
+  ForceView local_torque = scatter_torque.subview();
 
   /* Raw pointers so the Kokkos lambdas do not capture std::vector by value. */
   auto *local_particles_ptr = local_particles.data();

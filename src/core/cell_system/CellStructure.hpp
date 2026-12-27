@@ -209,15 +209,15 @@ private:
   std::size_t m_num_local_particles_cached = 0;
   int m_max_id = 0;
   std::unique_ptr<Kokkos::View<int *, memory_space>> m_id_to_index;
-  std::unique_ptr<ForceType> m_local_force;
   /**
-   * @brief Scatter view of @c m_local_force. Its replicas are all-zero
-   * outside of a force calculation: they are zero-filled on creation, and
-   * every reduction (@ref contribute_and_reset_force_replicas) zeroes them.
+   * @brief Scatter view of the forces. Replica 0 is the destination.
+   * The other replicas are all-zero outside of a force calculation: they are
+   * zero-filled on creation, and every reduction
+   * (@ref contribute_and_reset_force_replicas) zeroes them.
+   * Torque, dipole field and virial follow the same layout.
    */
   std::optional<ScatterForce> m_scatter_force;
 #ifdef ESPRESSO_ROTATION
-  std::unique_ptr<ForceType> m_local_torque;
   std::optional<ScatterForce> m_scatter_torque;
   /**
    * @brief True if a kernel may have written to @c m_scatter_torque since
@@ -228,13 +228,11 @@ private:
   bool m_torque_replicas_dirty = false;
 #endif
 #ifdef ESPRESSO_DIPOLE_FIELD_TRACKING
-  std::unique_ptr<ForceType> m_local_dip_fld;
   std::optional<ScatterForce> m_scatter_dip_fld;
   /** @brief Same contract as @c m_torque_replicas_dirty, for dipole fields. */
   bool m_dip_fld_replicas_dirty = false;
 #endif
 #ifdef ESPRESSO_NPT
-  std::unique_ptr<VirialType> m_local_virial;
   std::optional<ScatterVirial> m_scatter_virial;
   /** @brief Same contract as @c m_torque_replicas_dirty, for the virial. */
   bool m_virial_replicas_dirty = false;
@@ -889,19 +887,20 @@ public:
   void set_kokkos_handle(std::shared_ptr<KokkosHandle> handle);
   void rebuild_local_properties(double pair_cutoff);
   void reset_local_properties();
-  /** @brief Zero the local force view. Its scatter replicas are zero. */
+  /** @brief Zero the local force view. The other scatter replicas are zero. */
   void reset_local_force_buffers();
   /**
-   * @brief Add the scatter replicas to the local force view and zero them.
-   * Every force calculation that scatters forces ends with this reduction.
+   * @brief Add the other scatter replicas to the local force view and zero
+   * them. Every force calculation that scatters forces ends with this
+   * reduction.
    */
   void contribute_and_reset_force_replicas();
 
   auto &get_id_to_index() { return *m_id_to_index; }
-  auto &get_local_force() { return *m_local_force; }
+  auto get_local_force() const { return m_scatter_force->subview(); }
   auto get_scatter_force() { return *m_scatter_force; }
 #ifdef ESPRESSO_ROTATION
-  auto &get_local_torque() { return *m_local_torque; }
+  auto get_local_torque() const { return m_scatter_torque->subview(); }
   auto get_scatter_torque() { return *m_scatter_torque; }
   /** @brief Declare that a kernel scattering into the torque view is about
    *  to run. Must be called before the torque replicas are reduced via the
@@ -911,13 +910,13 @@ public:
   auto torque_replicas_dirty() const { return m_torque_replicas_dirty; }
 #endif
 #ifdef ESPRESSO_DIPOLE_FIELD_TRACKING
-  auto &get_local_dip_fld() { return *m_local_dip_fld; }
+  auto get_local_dip_fld() const { return m_scatter_dip_fld->subview(); }
   auto get_scatter_dip_fld() { return *m_scatter_dip_fld; }
   void mark_dip_fld_replicas_dirty() { m_dip_fld_replicas_dirty = true; }
   auto dip_fld_replicas_dirty() const { return m_dip_fld_replicas_dirty; }
 #endif
 #ifdef ESPRESSO_NPT
-  auto &get_local_virial() { return *m_local_virial; }
+  auto get_local_virial() const { return m_scatter_virial->subview(); }
   auto get_scatter_virial() { return *m_scatter_virial; }
   void mark_virial_replicas_dirty() { m_virial_replicas_dirty = true; }
   auto virial_replicas_dirty() const { return m_virial_replicas_dirty; }

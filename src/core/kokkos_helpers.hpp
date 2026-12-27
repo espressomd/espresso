@@ -121,7 +121,8 @@ void kokkos_reduce_and_zero_replicas(std::span<T> replicas, std::span<T> dest,
                                      bool overwrite = false) {
   constexpr std::size_t block = 512u;
   auto const n_values = dest.size();
-  if (n_values == 0u) {
+  // nothing to reduce, e.g. one thread when replica 0 is the destination
+  if (n_values == 0u or (replicas.empty() and not overwrite)) {
     return;
   }
   assert(partition > 0u);
@@ -164,14 +165,21 @@ void kokkos_reduce_and_zero_replicas(std::span<T> replicas, std::span<T> dest,
 /**
  * @brief Same as @c Kokkos::Experimental::contribute, but also zeroes the
  * replicas, so that they need no @c reset() before the next scatter.
+ * If @p dest is replica 0 of @p scatter_view (one thread: the only replica),
+ * it already holds its own contribution. Only the other replicas are added
+ * to it and zeroed, so with one thread the reduction does nothing.
  */
 template <class View, class ScatterView>
 void kokkos_contribute_and_zero_replicas(View &dest,
                                          ScatterView const &scatter_view) {
-  auto const replicas = kokkos_scatter_view_replicas(scatter_view);
+  auto replicas = kokkos_scatter_view_replicas(scatter_view);
   if (replicas.empty()) {
     Kokkos::Experimental::contribute(dest, scatter_view);
     return;
+  }
+  // skip replica 0, which is @p dest
+  if (replicas.data() == dest.data()) {
+    replicas = replicas.subspan(dest.size());
   }
   static_assert(
       std::is_same_v<typename ScatterView::original_view_type::array_layout,
