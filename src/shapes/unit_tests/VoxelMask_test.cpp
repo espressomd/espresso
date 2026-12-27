@@ -25,9 +25,11 @@
 
 #include <utils/Vector.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <random>
 #include <stdexcept>
 #include <vector>
 
@@ -134,6 +136,62 @@ BOOST_AUTO_TEST_CASE(edge_distance) {
   mask.calculate_dist({3.5, 3.5, 2.5}, dist, vec);
   BOOST_CHECK_CLOSE(dist, std::sqrt(0.5), 1e-9);
   check_close(vec, {0.5, 0.5, 0.});
+}
+
+BOOST_AUTO_TEST_CASE(distance_matches_voxel_loop) {
+  // rows of 200 voxels along z start at varying bits of a 64-bit word;
+  // the search range of the largest halo spans several words
+  VoxelMask::Region const region{{-2, -2, -3}, {5, 5, 200}};
+  auto const &lower = region.lower;
+  auto const upper = lower + region.extent;
+  std::mt19937 rng(42u);
+  auto const uniform = [&rng]() { return rng() / 4294967296.; };
+  for (auto const halo : {1, 2, 70}) {
+    for (auto const solid_fraction : {0.002, 0.5, 0.998}) {
+      auto g = default_geometry();
+      g.halo = halo;
+      g.periodic = {false, false, false};
+      std::vector<std::uint8_t> voxels(5u * 5u * 200u);
+      std::ranges::generate(voxels,
+                            [&]() { return uniform() < solid_fraction; });
+      VoxelMask mask;
+      mask.set_geometry(g);
+      mask.set_local_data(region, voxels);
+      for (int n = 0; n < 200; ++n) {
+        Utils::Vector3d pos;
+        Utils::Vector3i center;
+        for (int a = 0; a < 3; ++a) {
+          pos[a] = lower[a] + uniform() * region.extent[a];
+          center[a] = static_cast<int>(std::floor(pos[a]));
+        }
+        auto const inside = mask.is_inside(pos);
+        auto ref = VoxelMask::far_distance;
+        Utils::Vector3i m;
+        for (m[0] = lower[0]; m[0] < upper[0]; ++m[0]) {
+          for (m[1] = lower[1]; m[1] < upper[1]; ++m[1]) {
+            for (m[2] = lower[2]; m[2] < upper[2]; ++m[2]) {
+              Utils::Vector3d v;
+              auto in_range = true;
+              for (int a = 0; a < 3; ++a) {
+                in_range &= std::abs(m[a] - center[a]) <= halo;
+                v[a] = pos[a] - std::clamp(pos[a], 1. * m[a], m[a] + 1.);
+              }
+              auto const i = m - lower;
+              if (in_range and
+                  (voxels[(i[0] * 5 + i[1]) * 200 + i[2]] != 0) != inside) {
+                ref = std::min(ref, v.norm());
+              }
+            }
+          }
+        }
+        double dist;
+        Utils::Vector3d vec;
+        mask.calculate_dist(pos, dist, vec);
+        BOOST_REQUIRE_CLOSE(dist, inside ? -ref : ref, 1e-9);
+        BOOST_REQUIRE_CLOSE(vec.norm(), ref, 1e-9);
+      }
+    }
+  }
 }
 
 BOOST_AUTO_TEST_CASE(far_from_solid) {
