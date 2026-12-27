@@ -187,13 +187,23 @@ void CellStructure::rebuild_local_properties(double const pair_cutoff) {
       m_dip_fld_replicas_dirty = false;
 #endif
     }
-    auto const required_index_size = get_cached_max_local_particle_id() + 1;
-    if (get_id_to_index().extent(0) !=
-        static_cast<std::size_t>(required_index_size)) {
-      Kokkos::realloc(Kokkos::WithoutInitializing, get_id_to_index(),
-                      required_index_size);
+    auto &id_to_index = get_id_to_index();
+    auto const required_index_size =
+        static_cast<std::size_t>(get_cached_max_local_particle_id() + 1);
+    if (id_to_index.extent(0) < required_index_size) {
+      Kokkos::realloc(Kokkos::WithoutInitializing, id_to_index,
+                      required_index_size + required_index_size / 8u);
+      kokkos_deep_copy(execution_space{}, id_to_index, -1);
+    } else {
+      // only reset the entries set by the last full commit: their particle
+      // ids are in the AoSoA, and in range since the table never shrinks
+      auto const &ids = m_aosoa->id;
+      kokkos_parallel_range_for(
+          "reset_id_to_index", std::size_t{0}, m_aosoa->size,
+          [&id_to_index, &ids](std::size_t const i) {
+            id_to_index(ids(i)) = -1;
+          });
     }
-    kokkos_deep_copy(execution_space{}, get_id_to_index(), -1);
     // Resize particle views using AoSoA_pack's resize method
     m_aosoa->resize(num_part);
     kokkos_deep_copy(execution_space{}, m_aosoa->flags, uint8_t{0});

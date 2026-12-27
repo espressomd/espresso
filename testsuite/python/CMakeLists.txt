@@ -278,6 +278,7 @@ python_test(FILE interactions_non-bonded_interface.py MAX_NUM_PROC 4)
 python_test(FILE interactions_non-bonded.py MAX_NUM_PROC 4)
 python_test(FILE observables.py MAX_NUM_PROC 4)
 python_test(FILE particle.py MAX_NUM_PROC 4)
+python_test(FILE particle_id_churn.py MAX_NUM_PROC 4)
 python_test(FILE pressure.py MAX_NUM_PROC 4)
 python_test(FILE stress_tensor_covariance.py MAX_NUM_PROC 8)
 # no MPI/OpenMP deadlock with only non-bonded interactions
