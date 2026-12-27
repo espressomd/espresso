@@ -60,7 +60,12 @@ public:
                        m_shape =
                            get_value<std::shared_ptr<Shapes::Shape>>(value);
                        if (m_shape) {
-                         m_constraint->set_shape(m_shape->shape());
+                         auto const shape = m_shape->shape();
+                         // collective: shapes with rank-local data reload
+                         // it if the box changed since they were created
+                         context()->parallel_try_catch(
+                             [&]() { shape->on_local_geometry_change(); });
+                         m_constraint->set_shape(shape);
                        }
                      },
                      [this]() { return m_shape; }},
@@ -74,8 +79,13 @@ public:
     if (name == "min_dist") {
       auto const system = m_system.lock();
       assert(system);
-      return shape_based_constraint()->min_dist(
-          *system->box_geo, system->cell_structure->local_particles());
+      // collective: a rank that cannot compute a distance throws
+      auto min_dist = 0.;
+      context()->parallel_try_catch([&]() {
+        min_dist = shape_based_constraint()->min_dist(
+            *system->box_geo, system->cell_structure->local_particles());
+      });
+      return min_dist;
     }
     if (name == "total_normal_force") {
       return shape_based_constraint()->total_normal_force();
