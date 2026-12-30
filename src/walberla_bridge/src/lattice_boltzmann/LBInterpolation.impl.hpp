@@ -30,6 +30,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <iostream>
 #include <iterator>
@@ -62,6 +64,47 @@ void interpolate_bspline_at_pos(Utils::Vector3d const &pos, auto const &&f) {
   Utils::Interpolation::bspline_3d<2>(
       pos, f, Utils::Vector3d::broadcast(1.), // grid spacing
       Utils::Vector3d::broadcast(.5));        // offset
+}
+
+/**
+ * @brief Convert positions to the block-local coordinates of the GPU
+ * interpolation kernels.
+ *
+ * Along each axis, the kernels access the nodes <tt>floor(x - 0.5)</tt> and
+ * <tt>floor(x - 0.5) + 1</tt>, where @c x is the block-local coordinate.
+ * For a block with @c n nodes and @c gl ghost layers, these nodes exist if
+ * <tt>0.5 - gl <= x < n + gl - 0.5</tt>.
+ * Rounding errors, in particular from the conversion to single precision,
+ * can move a position at the edge of this range out of it.
+ * All finite positions outside the range are set to the nearest representable
+ * value inside, so that the kernels never access memory outside the ghost
+ * layers. NaN is not caught.
+ *
+ * @param pos           Positions in LB units
+ * @param block         Block domain in LB units
+ * @param ghost_layers  Number of ghost layers
+ * @return Flattened block-local coordinates
+ */
+template <std::floating_point FloatType>
+std::vector<FloatType>
+to_block_local_positions(std::vector<Utils::Vector3d> const &pos,
+                         AABB const &block, unsigned int ghost_layers) {
+  auto const halo = static_cast<double>(ghost_layers) - 0.5;
+  auto const lower = static_cast<FloatType>(-halo);
+  std::array<FloatType, 3> upper;
+  for (std::size_t i : {0ul, 1ul, 2ul}) {
+    upper[i] = std::nextafter(static_cast<FloatType>(block.size(i) + halo),
+                              FloatType{0});
+  }
+  std::vector<FloatType> res;
+  res.reserve(3ul * pos.size());
+  for (auto const &vec : pos) {
+    for (std::size_t i : {0ul, 1ul, 2ul}) {
+      auto const x = static_cast<FloatType>(vec[i] - block.min(i));
+      res.emplace_back(std::clamp(x, lower, upper[i]));
+    }
+  }
+  return res;
 }
 
 template <typename FloatType, lbmpy::Arch Architecture>
@@ -99,18 +142,11 @@ void LBWalberlaImpl<FloatType, Architecture>::add_forces_at_pos(
   if constexpr (Architecture == lbmpy::Arch::GPU) {
     auto const &lattice = get_lattice();
     auto const &block = *(lattice.get_blocks()->begin());
-    auto const origin = block.getAABB().min();
-    std::vector<FloatType> host_pos;
     std::vector<FloatType> host_force;
-    host_pos.reserve(3ul * pos.size());
     host_force.reserve(3ul * forces.size());
     assert(lattice.get_blocks()->getNumberOfBlocks() == 1u);
-    for (auto const &vec : pos) {
-#pragma unroll
-      for (std::size_t i : {0ul, 1ul, 2ul}) {
-        host_pos.emplace_back(static_cast<FloatType>(vec[i] - origin[i]));
-      }
-    }
+    auto const host_pos = to_block_local_positions<FloatType>(
+        pos, block.getAABB(), lattice.get_ghost_layers());
     for (auto const &vec : forces) {
 #pragma unroll
       for (std::size_t i : {0ul, 1ul, 2ul}) {
@@ -241,16 +277,9 @@ LBWalberlaImpl<FloatType, Architecture>::get_velocities_at_pos(
   if constexpr (Architecture == lbmpy::Arch::GPU) {
     auto const &lattice = get_lattice();
     auto const &block = *(lattice.get_blocks()->begin());
-    auto const origin = block.getAABB().min();
-    std::vector<FloatType> host_pos;
-    host_pos.reserve(3ul * pos.size());
     assert(lattice.get_blocks()->getNumberOfBlocks() == 1u);
-    for (auto const &vec : pos) {
-#pragma unroll
-      for (std::size_t i : {0ul, 1ul, 2ul}) {
-        host_pos.emplace_back(static_cast<FloatType>(vec[i] - origin[i]));
-      }
-    }
+    auto const host_pos = to_block_local_positions<FloatType>(
+        pos, block.getAABB(), lattice.get_ghost_layers());
     auto const gl = lattice.get_ghost_layers();
     auto field =
         block.template uncheckedFastGetData<VectorField>(m_velocity_field_id);
@@ -288,16 +317,9 @@ LBWalberlaImpl<FloatType, Architecture>::get_densities_at_pos(
   if constexpr (Architecture == lbmpy::Arch::GPU) {
     auto const &lattice = get_lattice();
     auto const &block = *(lattice.get_blocks()->begin());
-    auto const origin = block.getAABB().min();
-    std::vector<FloatType> host_pos;
-    host_pos.reserve(3ul * pos.size());
     assert(lattice.get_blocks()->getNumberOfBlocks() == 1u);
-    for (auto const &vec : pos) {
-#pragma unroll
-      for (std::size_t i : {0ul, 1ul, 2ul}) {
-        host_pos.emplace_back(static_cast<FloatType>(vec[i] - origin[i]));
-      }
-    }
+    auto const host_pos = to_block_local_positions<FloatType>(
+        pos, block.getAABB(), lattice.get_ghost_layers());
     auto const gl = lattice.get_ghost_layers();
     auto field = block.template uncheckedFastGetData<PdfField>(m_pdf_field_id);
     auto res =

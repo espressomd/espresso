@@ -505,7 +505,7 @@ namespace Interpolation
       #pragma unroll
       for (int dim = 0; dim < {{D}}; ++dim) {
         auto const fractional_index = pos[dim] - {{dtype}}{0.5};
-        auto const nmp = floorf(fractional_index);
+        auto const nmp = {{ 'floorf' if dtype | string == 'float' else 'floor' }}(fractional_index);
         auto const distance = fractional_index - nmp - {{dtype}}{0.5};
         corner[dim] = __{{dtype}}2int_rn(nmp) + static_cast<int>(gl);
         weights[dim * 2 + 0] = {{dtype}}{0.5} - distance;
