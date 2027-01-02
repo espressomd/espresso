@@ -552,7 +552,7 @@ static __forceinline__ __device__ void calculate_weights(
 #pragma unroll
   for (int dim = 0; dim < 3; ++dim) {
     auto const fractional_index = pos[dim] - double{0.5};
-    auto const nmp = floorf(fractional_index);
+    auto const nmp = floor(fractional_index);
     auto const distance = fractional_index - nmp - double{0.5};
     corner[dim] = __double2int_rn(nmp) + static_cast<int>(gl);
     weights[dim * 2 + 0] = double{0.5} - distance;
